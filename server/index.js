@@ -1,11 +1,11 @@
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import QRCode from "qrcode";
-import { create, read, join, update, check } from "./rooms.js";
-
+import { create, read, join, member, update, view, check } from "./rooms.js";
+import { search } from "./catalog.js";
+import { networkInterfaces } from "node:os";
 const app = express();
-const key = process.env.YOUTUBE_API_KEY;
-const limit = rateLimit({ windowMs: 60000, limit: 90 });
+const limit = rateLimit({ windowMs: 60000, limit: 180 });
 app.use(express.json({ limit: "4kb" }));
 app.use(express.static("public"));
 app.use("/icons", express.static("node_modules/lucide/dist/umd"));
@@ -16,54 +16,61 @@ app.use("/api", (_, res, next) => {
 });
 app.post("/api", limit, (_, res) => res.json(create()));
 app.post("/api/:code/join", limit, (req, res) =>
-  res.json(join(read(req.params.code), req.body.table)),
+  res.json(join(read(req.params.code), req.body?.table)),
 );
 app.use("/api/:code", (req, res, next) => {
-  const room = read(req.params.code);
-  const token = req.get("Authorization");
-  check(Object.hasOwn(room.users, token), "Please join again.", 401);
-  req.room = room;
-  req.user = room.users[token];
+  req.room = read(req.params.code);
+  req.actor = member(req.room, req.get("Authorization"));
   next();
 });
-function state({ room: { queue, current }, user }, res) {
-  res.json({ queue, current, user, search: !!key });
-}
-app.get("/api/:code", state);
+app.get("/api/:code", (req, res) => res.json(view(req.room, req.actor)));
 app.post("/api/:code", limit, (req, res) => {
-  update(req.room, req.user, req.body);
-  state(req, res);
+  update(req.room, req.actor, req.body || {});
+  res.json(
+    req.body.action === "end" ? { ended: true } : view(req.room, req.actor),
+  );
 });
 app.get("/api/:code/qr", async (req, res) => {
+  check(req.actor.user === "Host", "Host only.", 403);
   const url = new URL(
     process.env.PUBLIC_URL || req.protocol + "://" + req.get("host"),
   );
+  if (
+    !process.env.PUBLIC_URL &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  ) {
+    const ips = Object.values(networkInterfaces())
+      .flat()
+      .filter((a) => a.family === "IPv4" && !a.internal)
+      .map((a) => a.address);
+    url.hostname =
+      ips.find((x) => x.startsWith("192.168.")) ||
+      ips.find((x) => x.startsWith("10.")) ||
+      ips.find((x) => /^172\.(1[6-9]|2\d|3[01])\./.test(x)) ||
+      url.hostname;
+  }
   url.searchParams.set("room", req.room.code);
-  res.type("png").send(await QRCode.toBuffer(url.href, { width: 420 }));
+  res.json({
+    url: url.href,
+    image: await QRCode.toDataURL(url.href, { width: 420, margin: 2 }),
+  });
 });
 app.get(
   "/api/:code/search",
-  rateLimit({ windowMs: 60000, limit: 12 }),
+  rateLimit({ windowMs: 60000, limit: 90 }),
   async (req, res) => {
-    check(key && typeof req.query.q === "string", "Search unavailable.");
-    const params = new URLSearchParams({
-      part: "snippet",
-      type: "video",
-      videoEmbeddable: "true",
-      q: req.query.q.slice(0, 100) + " karaoke",
-      key,
-    });
-    const response = await fetch(
-      "https://www.googleapis.com/youtube/v3/search?" + params,
-      { signal: AbortSignal.timeout(8000) },
+    check(!req.actor.waiting, "Awaiting approval.", 403);
+    check(
+      typeof req.query.q === "string" && req.query.q.trim(),
+      "Enter a title or artist.",
     );
-    check(response.ok, "Search unavailable. Paste a YouTube link instead.");
-    res.json(
-      (await response.json()).items.map((item) => ({
-        id: item.id.videoId,
-        title: item.snippet.title,
-      })),
-    );
+    try {
+      res.json(await search(req.query.q));
+    } catch {
+      res
+        .status(503)
+        .json({ error: "Search unavailable. Try a YouTube link." });
+    }
   },
 );
 app.use((err, req, res, next) =>

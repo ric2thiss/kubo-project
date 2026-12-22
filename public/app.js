@@ -18,11 +18,15 @@ const code = new URLSearchParams(location.search).get("room") || "";
 const base = "/api/" + encodeURIComponent(code);
 const key = localStorage.getItem(code);
 el("#code").value = code;
+import { showPlayer, progress } from "./player.js";
+import { songbook, row, node, button } from "./songbook.js";
 let timer,
-  previous,
-  playing,
-  busy = false,
-  version = 0;
+  version = 0,
+  started = false,
+  tab = "songs",
+  state,
+  signature,
+  approvalSignature;
 function message(text) {
   const out = el("output");
   out.hidden = false;
@@ -37,33 +41,39 @@ function modal(...nodes) {
 }
 el("#help").onclick = () =>
   modal(
-    "Hosts create a room on the playback screen and show the QR code. Guests scan it or type the six-digit code, enter their table number and request a karaoke video. The host chooses when to play each song.",
+    "Launch a stage on the TV. Guests scan the QR code, enter their table number and wait for staff approval. Requests rotate between tables. Staff can pause, stop or pick any song. Stop holds the queue until staff resume.",
   );
-async function api(url, data) {
-  const res = await fetch(url, {
+let leaving = false,
+  inFlight = 0;
+async function api(path = "", data, root = base) {
+  const res = await fetch(root + path, {
     method: data ? "POST" : "GET",
     headers: { Authorization: key || "", "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (key && url === base && [401, 404].includes(res.status)) {
-    localStorage.removeItem(code);
-    location.reload();
-  }
   if (res.status === 429)
     throw Error("Too many requests. Please wait a minute.");
   const json = await res.json();
+  if (!leaving && key && root === base && [401, 404].includes(res.status)) {
+    localStorage.removeItem(code);
+    location.replace("/?room=" + code + "&closed=1");
+  }
   if (!res.ok) throw Error(json.error);
   return json;
 }
 async function enter(url, data) {
-  if (busy) return;
-  busy = true;
+  const target = url.split("/")[2];
+  if (target && localStorage.getItem(target)) {
+    location.href = "/?room=" + target;
+    return;
+  }
+  el("#create").disabled = el("#join button").disabled = true;
   try {
-    const session = await api(url, data);
+    const session = await api("", data, url);
     localStorage.setItem(session.code, session.key);
     location.href = "/?room=" + session.code;
   } finally {
-    busy = false;
+    el("#create").disabled = el("#join button").disabled = false;
   }
 }
 el("#join").onsubmit = (e) => {
@@ -71,121 +81,171 @@ el("#join").onsubmit = (e) => {
   enter("/api/" + el("#code").value + "/join", { table: el("#table").value });
 };
 el("#create").onclick = () => enter("/api", {});
-el("#share").onclick = async () => {
-  const image = new Image();
-  image.alt = "Scan to join";
-  const res = await fetch(base + "/qr", { headers: { Authorization: key } });
-  if (!res.ok) throw Error("Unable to load QR code.");
-  image.src = URL.createObjectURL(await res.blob());
-  image.onload = () => URL.revokeObjectURL(image.src);
-  modal("Room " + code, image, location.href);
-};
-function row(song, actions) {
-  const item = document.createElement("div");
-  item.className = "row";
-  const name = document.createElement("div");
-  name.textContent = song.title;
-  if (song.user) {
-    const table = document.createElement("small");
-    table.textContent = song.user;
-    name.append(table);
-  }
-  item.append(name);
-  for (const [label, fn] of Object.entries(actions)) {
-    const button = document.createElement("button");
-    button.textContent = label;
-    button.onclick = fn;
-    item.append(button);
-  }
-  return item;
+function leave() {
+  leaving = true;
+  localStorage.removeItem(code);
+  location.replace("/");
 }
-function render({ user, current, queue, search }) {
+el("#cancel").onclick = async () => {
+  await api("", { action: "cancel" });
+  leave();
+};
+async function pairing() {
+  const { image, url } = await api("/qr");
+  el("#qr").src = image;
+  el("#number").textContent = code;
+  el("#share").onclick = () =>
+    modal("Room " + code, el("#qr").cloneNode(), url);
+}
+async function command(action, id, extra = {}) {
+  const n = ++version;
+  if (action === "end") leaving = true;
+  inFlight++;
+  let next;
+  try {
+    next = await api("", { action, id, ...extra });
+  } catch (e) {
+    if (action === "end") leaving = false;
+    throw e;
+  } finally {
+    inFlight--;
+  }
+  if (next.ended) return leave();
+  if (n === version) render(next);
+  if (action === "add") {
+    message("Request added");
+    if (next.user === "Host") window.scrollTo(0, 0);
+  }
+}
+el("#full").onclick = () =>
+  document.fullscreenElement
+    ? document.exitFullscreen()
+    : document.documentElement.requestFullscreen();
+el("#end").onclick = () =>
+  modal(
+    "End this room and disconnect everyone?",
+    button("End stage session", () => command("end")),
+  );
+el("#next").onclick = () => command("next");
+el("#stop").onclick = () => command(state.auto ? "stop" : "resume");
+for (let i = 1; i <= 10; i++) el("#limit").append(new Option(i, i));
+el("#limit").onchange = (e) => command("limit", Number(e.target.value));
+for (const id of ["songs", "list", "mine"])
+  el("#" + id).onclick = () => {
+    tab = id;
+    render(state);
+    window.scrollTo(0, 0);
+  };
+function render(next) {
+  state = next;
+  const { user, queue, current, pending, waiting, auto, limit, elapsed } =
+    state;
   el("#home").hidden = true;
-  el("#room").hidden = false;
-  el("#heading").textContent = "Room " + code + " · " + user;
+  el("#waiting").hidden = !waiting;
+  if (waiting) {
+    el("#who").textContent = user + " · Room " + code;
+    return;
+  }
   const host = user === "Host";
-  el("#controls").hidden = !host;
-  el("#search").hidden = !search;
-  el("#current").textContent = current
-    ? current.title + " · " + current.user
-    : "Waiting for the host to start a song.";
-  if (host && playing !== current?.uid) {
-    playing = current?.uid;
-    el("#player").replaceChildren();
-    if (current) {
-      const frame = document.createElement("iframe");
-      frame.allow = "autoplay; fullscreen";
-      frame.title = current.title;
-      frame.src =
-        "https://www.youtube.com/embed/" + current.id + "?autoplay=1&rel=0";
-      el("#player").append(frame);
+  if (!started) {
+    started = true;
+    document.body.className = host ? "host" : "guest";
+    el("#room").hidden = false;
+    el("nav").hidden = host;
+    el("#heading").textContent =
+      (host ? "TV stage" : user) + "  ·  Room " + code;
+    if (host) {
+      el("#art").append(el(".art").cloneNode(true));
+      pairing();
+      setInterval(() => {
+        const p = progress();
+        if (p) api("", { action: "progress", ...p }).catch(() => {});
+      }, 10000);
+    }
+    songbook(api, command);
+  }
+  el("#book").hidden = !host && tab !== "songs";
+  el("aside").hidden = !host && tab === "songs";
+  for (const b of document.querySelectorAll("nav button"))
+    b.classList.toggle("selected", b.id === tab);
+  el("#list").lastChild.textContent = "Queue " + queue.length;
+  el("#current").textContent =
+    current?.title || (auto ? "Ready for requests" : "Playback stopped");
+  el("#singer").textContent = current?.user || "";
+  if (host) {
+    el("#idle").hidden = !!current;
+    el("#idle h2").textContent = auto ? "Stage is ready" : "Stage on hold";
+    if (!current) el("#pause").disabled = true;
+    el("#stop").textContent = auto ? "Stop" : "Resume";
+    el("#limit").value = limit;
+    showPlayer(current, command);
+    const requests = JSON.stringify(pending);
+    if (requests !== approvalSignature) {
+      approvalSignature = requests;
+      el("#approvals").replaceChildren(
+        ...pending.map(({ id, user }) => {
+          const r = node("div", user + " wants to join");
+          r.className = "row";
+          r.append(
+            button("Accept", () => command("approve", id)),
+            button("Decline", () => command("deny", id)),
+          );
+          return r;
+        }),
+      );
     }
   }
-  const signature = JSON.stringify(queue);
-  if (previous !== signature) {
-    previous = signature;
-    el("#queue").replaceChildren(
-      ...queue.map((song) =>
-        row(
-          song,
-          host
-            ? {
-                Play: () => command("play", song.uid),
-                Remove: () => command("remove", song.uid),
-              }
-            : {},
-        ),
-      ),
+  el("#allowance").textContent = host
+    ? "Staff requests"
+    : queue.filter((s) => s.user === user).length +
+      " / " +
+      limit +
+      " waiting for your table";
+  const stamp = JSON.stringify([
+    queue,
+    current,
+    tab,
+    Math.floor(elapsed / 10),
+    auto,
+  ]);
+  if (stamp === signature) return;
+  signature = stamp;
+  let seconds = current ? Math.max(0, (current.duration || 240) - elapsed) : 0;
+  const rows = [];
+  queue.forEach((song, index) => {
+    const eta = auto ? "~" + Math.ceil(seconds / 60) + " min" : "On hold";
+    seconds += song.duration || 240;
+    if (tab === "mine" && !song.mine) return;
+    const actions = [];
+    if (host) actions.push(button("Play", () => command("play", song.uid)));
+    if (host || song.mine)
+      actions.push(button("Remove", () => command("remove", song.uid)));
+    rows.push(
+      row(song, "#" + (index + 1) + " · " + song.user + " · " + eta, actions),
     );
-    if (!queue.length) el("#queue").textContent = "No songs queued yet.";
-  }
+  });
+  el("#line h2").textContent = tab === "mine" ? "My requests" : "Up next";
+  el("#summary").textContent =
+    queue.length +
+    " waiting · " +
+    (auto ? "~" + Math.ceil(seconds / 60) + " min total" : "On hold");
+  el("#queue").replaceChildren(...(rows.length ? rows : ["No songs waiting"]));
 }
-async function command(action, id, title) {
-  const n = ++version;
-  const state = await api(base, { action, id, title });
-  if (n === version) render(state);
-  if (action === "add") message("Added to queue");
-}
-for (const action of ["stop", "next"])
-  el("#" + action).onclick = () => command(action);
-el("#request").onsubmit = async (e) => {
-  e.preventDefault();
-  const [link, title] = e.target.elements;
-  let url;
-  try {
-    url = new URL(link.value.trim());
-  } catch {}
-  const id =
-    url?.hostname === "youtu.be"
-      ? url.pathname.slice(1)
-      : /(^|\.)youtube\.com$/.test(url?.hostname)
-        ? url.searchParams.get("v") || url.pathname.split("/").pop()
-        : null;
-  if (!id) return message("Paste a YouTube video link.");
-  await command("add", id, title.value);
-  e.target.reset();
-};
-el("#search").onsubmit = async (e) => {
-  e.preventDefault();
-  const songs = await api(
-    base + "/search?q=" + encodeURIComponent(e.target.elements[0].value),
-  );
-  el("#results").replaceChildren(
-    ...songs.map((song) =>
-      row(song, { Add: () => command("add", song.id, song.title) }),
-    ),
-  );
-  if (!songs.length) message("No songs found.");
-};
 async function refresh() {
   const n = version;
   try {
-    const state = await api(base);
-    if (n === version) render(state);
+    if (leaving || inFlight) return;
+    const result = await api();
+    if (n === version) render(result);
   } catch (error) {
     message(error.message);
   } finally {
-    setTimeout(refresh, 2000);
+    setTimeout(refresh, 1200);
   }
 }
-if (key && /^\d{6}$/.test(code)) refresh();
+if (/^\d{6}$/.test(code)) {
+  el("#create").hidden = el("#divider").hidden = true;
+  if (key) refresh();
+}
+if (location.search.includes("closed=1"))
+  message("Room closed or request declined.");

@@ -6,7 +6,7 @@
     <title>Kubo Karaoke</title>
     <link rel="stylesheet" href="/style.css" />
     <script src="/icons/lucide.min.js" defer></script>
-    <script src="/app.js" defer></script>
+    <script type="module" src="/app.js"></script>
   </head>
   <body>
     <header>
@@ -70,8 +70,14 @@
         </g>
       </svg>
       <h1>Kubo <span>Karaoke</span></h1>
-      <p>Pick a song. Join the queue. Take the mic.</p>
+      <p>One big screen. A songbook on every phone.</p>
       <section class="entry">
+        <button class="primary" id="create">
+          <i data-lucide="monitor-play"></i>Launch TV stage<i
+            data-lucide="arrow-right"
+          ></i>
+        </button>
+        <small id="divider">or join as a singer</small>
         <form id="join">
           <label
             >Room code
@@ -99,45 +105,85 @@
                 maxlength="4"
               /></div
           ></label>
-          <button class="primary">
-            Join room<i data-lucide="arrow-right"></i>
-          </button>
+          <button>Join room<i data-lucide="log-in"></i></button>
         </form>
-        <small>or</small
-        ><button id="create"><i data-lucide="radio"></i>Create a room</button>
       </section>
       <p class="hint">
-        <i data-lucide="qr-code"></i>Scan your host’s QR code to fill in the
-        room code.
+        <i data-lucide="qr-code"></i>Scan the TV’s QR code to fill in the room
+        code.
       </p>
     </main>
+    <main hidden id="waiting">
+      <section>
+        <h2>Waiting for the host</h2>
+        <p id="who"></p>
+        Keep this screen open while staff approve your table.<button
+          id="cancel"
+        >
+          Leave
+        </button>
+      </section>
+    </main>
     <main hidden id="room">
-      <h2 id="heading"></h2>
-      <button id="share">Room QR code</button>
-      <div class="grid">
-        <section>
-          <b>Now playing</b>
-          <p id="current"></p>
-          <div id="player"></div>
-          <div id="controls">
-            <button id="stop">Stop</button
-            ><button class="primary" id="next">Play next</button>
+      <div id="top">
+        <strong id="heading"></strong
+        ><button id="full"><i data-lucide="maximize"></i>Fullscreen</button
+        ><button id="end">End room</button>
+      </div>
+      <div id="approvals"></div>
+      <div class="layout">
+        <div id="performance">
+          <div id="stage">
+            <div id="idle">
+              <div id="art"></div>
+              <h2>Stage is ready</h2>
+              <p>Scan to join and pick your song</p>
+            </div>
+            <div id="player"></div>
           </div>
-          <h2>Request a song</h2>
-          <form hidden id="search">
-            <input
-              required
-              placeholder="Search karaoke tracks"
-              aria-label="Search"
-            /><button>Search</button>
-          </form>
-          <div id="results"></div>
-          <a
-            target="_blank"
-            rel="noopener"
-            href="https://www.youtube.com/results?search_query=karaoke"
-            >Find karaoke on YouTube ↗</a
-          >
+          <section id="now">
+            <div class="eyebrow">Now playing</div>
+            <h2 id="current"></h2>
+            <b id="singer"></b>
+            <div id="controls">
+              <button id="pause">Pause</button
+              ><button id="stop"><i data-lucide="square"></i>Stop</button
+              ><button id="next" class="primary">
+                Next<i data-lucide="skip-forward"></i>
+              </button>
+            </div>
+            <div id="status"></div>
+          </section>
+        </div>
+        <aside>
+          <button id="share">
+            <img alt="Room QR code" id="qr" />
+            <div>Scan to join<strong id="number"></strong>Open songbook</div>
+          </button>
+          <section id="line">
+            <div class="eyebrow" id="summary"></div>
+            <h2>Up next</h2>
+            <div id="queue"></div>
+            <label id="settings"
+              >Waiting songs per table
+              <select id="limit"></select
+            ></label>
+          </section>
+        </aside>
+      </div>
+      <section id="book">
+        <div class="eyebrow" id="allowance"></div>
+        <h2>Songbook</h2>
+        <form id="search">
+          <input
+            type="search"
+            required
+            placeholder="Search song title or artist"
+            aria-label="Search song title or artist"
+          /><button class="primary"><i data-lucide="search"></i>Search</button>
+        </form>
+        <details>
+          <summary>Use a YouTube link</summary>
           <form id="request">
             <input
               required
@@ -148,15 +194,20 @@
               maxlength="160"
               placeholder="Song title"
               aria-label="Song title"
-            /><button class="primary">Add to queue</button>
+            /><button>Add to queue</button>
           </form>
-        </section>
-        <section>
-          <h2>Up next</h2>
-          <div id="queue"></div>
-        </section>
-      </div>
-      <a href="/">Back to lobby</a>
+        </details>
+        <div id="genres">
+          <button>OPM</button><button>Pop hits</button
+          ><button>Classic rock</button><button>Duets</button>
+        </div>
+        <div id="results" aria-live="polite"></div>
+      </section>
+      <nav hidden>
+        <button id="songs"><i data-lucide="search"></i>Songbook</button
+        ><button id="list"><i data-lucide="list-music"></i>Queue</button
+        ><button id="mine"><i data-lucide="mic"></i>My songs</button>
+      </nav>
     </main>
     <dialog>
       <form method="dialog"><button>Close</button></form>

@@ -32,19 +32,93 @@ export function read(code) {
     .prepare("SELECT data FROM rooms WHERE code=? AND updated>=?")
     .get(code, cutoff());
   check(row, "Room not found or expired.", 404);
-  return JSON.parse(row.data);
+  return normalize(JSON.parse(row.data));
+}
+function normalize(room) {
+  room.pending ??= {};
+  room.limit ??= 3;
+  room.auto ??= true;
+  room.turns ??= [...new Set(room.queue.map((s) => s.user))];
+  room.elapsed ??= 0;
+  return room;
 }
 export function join(room, table) {
+  normalize(room);
   check(
-    /^[1-9]\d{0,3}$/.test(String(table)),
+    ["string", "number"].includes(typeof table) && /^[1-9]\d{0,3}$/.test(table),
     "Enter a table number from 1 to 9999.",
   );
+  check(Object.keys(room.pending).length < 100, "Too many pending requests.");
   const key = token();
-  room.users[key] = "Table " + table;
+  room.pending[randomUUID()] = { key, user: "Table " + table };
   save(room);
   return { code: room.code, key };
 }
-export function update(room, user, { action, id, title }) {
+export function member(room, key) {
+  normalize(room);
+  if (Object.hasOwn(room.users, key)) return { user: room.users[key], key };
+  const waiting = Object.values(room.pending).find((p) => p.key === key);
+  check(waiting, "Access declined or expired. Please rejoin.", 401);
+  return { user: waiting.user, key, waiting: true };
+}
+// Rotate active tables, preserving request order within each table.
+export function ordered(room) {
+  const songs = room.queue.slice(),
+    turns = room.turns.slice(),
+    result = [];
+  while (turns.length) {
+    const table = turns.shift();
+    const i = songs.findIndex((s) => s.user === table);
+    if (i < 0) continue;
+    result.push(songs.splice(i, 1)[0]);
+    if (songs.some((s) => s.user === table)) turns.push(table);
+  }
+  return result;
+}
+export function view(room, actor) {
+  const { user, key, waiting } = actor;
+  if (waiting) return { user, waiting };
+  const publicSong = (s) => {
+    if (!s) return null;
+    const { owner, ...fields } = s;
+    return { ...fields, mine: owner === key };
+  };
+  const { code, limit, auto, elapsed } = room;
+  const state = {
+    code,
+    user,
+    limit,
+    auto,
+    elapsed,
+    current: publicSong(room.current),
+    queue: ordered(room).map(publicSong),
+  };
+  if (user === "Host")
+    state.pending = Object.entries(room.pending).map(([id, p]) => ({
+      id,
+      user: p.user,
+    }));
+  return state;
+}
+function start(room, song) {
+  room.current = song || null;
+  room.elapsed = 0;
+  if (!song) return;
+  room.queue = room.queue.filter((s) => s.uid !== song.uid);
+  room.turns = room.turns.filter((u) => u !== song.user);
+  if (room.queue.some((s) => s.user === song.user)) room.turns.push(song.user);
+}
+export function update(room, actor, { action, id, title, duration }) {
+  const { user, key, waiting } = actor;
+  if (waiting && action === "cancel") {
+    for (const [id, p] of Object.entries(room.pending))
+      if (p.key === key) delete room.pending[id];
+    save(room);
+    return;
+  }
+  check(!waiting, "Awaiting approval.", 403);
+  const host = user === "Host";
+  const song = room.queue.find((s) => s.uid === id);
   if (action === "add") {
     check(typeof id === "string" && /^[\w-]{11}$/.test(id), "Invalid video.");
     check(
@@ -52,24 +126,89 @@ export function update(room, user, { action, id, title }) {
       "Enter a song title.",
     );
     check(room.queue.length < 100, "Queue full.");
-    check(!room.queue.some((song) => song.id === id), "Already queued.");
-    room.queue.push({ id, title: title.trim(), user, uid: randomUUID() });
+    check(
+      room.current?.id !== id && !room.queue.some((s) => s.id === id),
+      "Already playing or queued.",
+    );
+    check(
+      host || room.queue.filter((s) => s.user === user).length < room.limit,
+      "Your table has reached its queue limit.",
+    );
+    room.queue.push({
+      id,
+      user,
+      title: title.trim(),
+      uid: randomUUID(),
+      owner: key,
+      duration:
+        Number.isInteger(duration) && duration > 0 && duration <= 86400
+          ? duration
+          : 0,
+    });
+    if (!room.turns.includes(user)) {
+      const last = room.turns.indexOf(room.current?.user);
+      if (last < 0) room.turns.push(user);
+      else room.turns.splice(last, 0, user);
+    }
+    if (!room.current && room.auto) start(room, ordered(room)[0]);
+  } else if (action === "remove") {
+    check(song, "Song no longer queued.");
+    check(
+      host || song.owner === key,
+      "Only your own requests can be removed.",
+      403,
+    );
+    room.queue = room.queue.filter((s) => s !== song);
+    room.turns = room.turns.filter((u) => room.queue.some((s) => s.user === u));
   } else {
-    check(user === "Host", "Host only.", 403);
-    const index = room.queue.findIndex((song) => song.uid === id);
+    check(host, "Host only.", 403);
     switch (action) {
-      case "stop":
-        room.current = null;
+      case "approve":
+      case "deny": {
+        const request = Object.hasOwn(room.pending, id) && room.pending[id];
+        check(request, "Request expired.");
+        if (action === "approve") room.users[request.key] = request.user;
+        delete room.pending[id];
         break;
+      }
+      case "limit":
+        check(
+          Number.isInteger(id) && id >= 1 && id <= 10,
+          "Choose 1–10 songs.",
+        );
+        room.limit = id;
+        break;
+      case "stop":
+        start(room, null);
+        room.auto = false;
+        break;
+      case "resume":
+        room.auto = true;
+        if (!room.current) start(room, ordered(room)[0]);
+        break;
+      case "progress":
+        if (room.current?.uid !== id) return;
+        check(
+          Number.isInteger(duration) && duration >= 0 && duration <= 86400,
+          "Invalid progress.",
+        );
+        room.elapsed = duration;
+        break;
+      case "finished":
+        if (!room.current || room.current.uid !== id) return;
+      // Only the active video may advance the queue.
       case "next":
-        room.current = room.queue.shift() || null;
+        room.auto = true;
+        start(room, ordered(room)[0]);
         break;
       case "play":
-      case "remove":
-        check(index >= 0, "Song no longer queued.");
-        const [song] = room.queue.splice(index, 1);
-        if (action === "play") room.current = song;
+        check(song, "Song no longer queued.");
+        room.auto = true;
+        start(room, song);
         break;
+      case "end":
+        db.prepare("DELETE FROM rooms WHERE code=?").run(room.code);
+        return;
       default:
         check(false, "Unknown command.");
     }
