@@ -12,16 +12,16 @@ npm start
 ```
 
 1. Open http://localhost:3000 in Chrome. Choose **Launch TV stage** and connect the computer to the venue display and speakers. Keep the host browser under staff control.
-2. Guests scan the QR code or visit the venue server and enter the six-digit room code. Each phone must provide a table number (1–9999). Staff check the number and accept or decline the request on the TV. Table numbers are self-reported.
+2. Guests scan the QR code or visit the venue server and enter the six-digit room code. Each phone must provide a table number (1–9999). Entry is immediate. Table numbers are self-reported.
 3. Guests search for a title or artist, browse suggestions or paste a YouTube link. **Queue** shows upcoming songs and estimated wait times. **My songs** lets a guest remove their own waiting requests.
-4. The first song starts automatically. If the browser blocks autoplay, press Play. The player advances on completion. Only the host can pause, stop, advance, play any queued song immediately or remove another guest's request. Stop clears the current song and holds the queue. Resume starts the next song.
+4. The first song starts automatically. If the browser blocks autoplay, press Play. The player advances on completion. Guests can use **Stop my song** to end their own performance and advance automatically. Ownership is tied to the requesting browser, even at a shared table. Only the host can pause, hold the queue, skip another singer, play any queued song immediately or remove another guest’s request. Stop clears the current song and holds the queue. Resume starts the next song.
 5. **End room** disconnects everyone and deletes that room. To reconnect before ending, revisit the room URL in the same browser profile. Clearing site data loses host access.
 
 The queue rotates between tables in request order within each table. Staff can set a shared limit of 1–10 waiting requests per table (default 3). Playing songs are excluded. Lowering the limit leaves accepted requests intact. Estimates assume four minutes for links without duration metadata. Remote screens refresh about every 1.2 seconds.
 
 ## Network and playback
 
-- Phones need access to the host over Wi-Fi. When opened on localhost, the QR code automatically chooses a private IPv4 address. Click the QR card to inspect it. For multiple network adapters, open the host using its actual Wi-Fi IP or set PUBLIC_URL before starting. Guest Wi-Fi isolation can prevent connections.
+- The QR card displays the Windows host’s current Wi-Fi name when available. Set WIFI_NAME before launch for a wired host or to override automatic detection. No password is displayed. Phones need access to the host over Wi-Fi. When opened on localhost, the QR code automatically chooses a private IPv4 address. Click the QR card to inspect it. For multiple network adapters, open the host using its actual Wi-Fi IP or set PUBLIC_URL before starting. Guest Wi-Fi isolation can prevent connections.
 - The default catalog reads public YouTube search results and caches them for 15 minutes. This unofficial integration can break if YouTube changes its pages or limits requests. Direct links work independently of search. An existing YOUTUBE_API_KEY optionally switches search to the YouTube Data API v3 and its quotas.
 - The privacy-enhanced YouTube player handles media. Some videos restrict embedding or require sign-in. Use Next or open the video separately. External playback does not advance the room queue.
 - Run a single Node process with persistent storage. PORT defaults to 3000 and DB_PATH to kubo.sqlite. Rooms expire after 24 hours without a write. Use a trusted venue network. Room creation is open. Before public hosting, restrict stage creation to staff, configure HTTPS, PUBLIC_URL and appropriate proxy rate limits.
@@ -29,6 +29,6 @@ The queue rotates between tables in request order within each table. Staff can s
 ## Code and tests
 
 - server/index.js handles routes and QR generation. server/rooms.js handles SQLite storage, permissions and rotation. server/catalog.js handles song lookup.
-- public/app.js handles the lobby, approvals and queue. public/player.js controls the TV player. public/songbook.js renders results and requests.
+- public/app.js handles the lobby and queue. public/player.js controls the TV player. public/songbook.js renders results and requests.
 - Run `npm test` with Google Chrome installed. The isolated suite uses port 38123, an in-memory database and simulated YouTube events.
 - To include live search and muted playback, start the app, then run `$env:LIVE_URL='http://localhost:3000'; npm test` in a second PowerShell window. This creates and closes a temporary room and depends on an available Dancing Queen karaoke video.

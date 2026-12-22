@@ -35,7 +35,10 @@ export function read(code) {
   return normalize(JSON.parse(row.data));
 }
 function normalize(room) {
-  room.pending ??= {};
+  // Admit phones still waiting when upgrading an existing room.
+  for (const { key, user } of Object.values(room.pending ?? {}))
+    room.users[key] = user;
+  delete room.pending;
   room.limit ??= 3;
   room.auto ??= true;
   room.turns ??= [...new Set(room.queue.map((s) => s.user))];
@@ -48,18 +51,15 @@ export function join(room, table) {
     ["string", "number"].includes(typeof table) && /^[1-9]\d{0,3}$/.test(table),
     "Enter a table number from 1 to 9999.",
   );
-  check(Object.keys(room.pending).length < 100, "Too many pending requests.");
   const key = token();
-  room.pending[randomUUID()] = { key, user: "Table " + table };
+  room.users[key] = "Table " + table;
   save(room);
   return { code: room.code, key };
 }
 export function member(room, key) {
   normalize(room);
-  if (Object.hasOwn(room.users, key)) return { user: room.users[key], key };
-  const waiting = Object.values(room.pending).find((p) => p.key === key);
-  check(waiting, "Access declined or expired. Please rejoin.", 401);
-  return { user: waiting.user, key, waiting: true };
+  check(Object.hasOwn(room.users, key), "Session expired. Please rejoin.", 401);
+  return { user: room.users[key], key };
 }
 // Rotate active tables, preserving request order within each table.
 export function ordered(room) {
@@ -76,8 +76,8 @@ export function ordered(room) {
   return result;
 }
 export function view(room, actor) {
-  const { user, key, waiting } = actor;
-  if (waiting) return { user, waiting };
+  const { user, key } = actor;
+
   const publicSong = (s) => {
     if (!s) return null;
     const { owner, ...fields } = s;
@@ -93,11 +93,6 @@ export function view(room, actor) {
     current: publicSong(room.current),
     queue: ordered(room).map(publicSong),
   };
-  if (user === "Host")
-    state.pending = Object.entries(room.pending).map(([id, p]) => ({
-      id,
-      user: p.user,
-    }));
   return state;
 }
 function start(room, song) {
@@ -109,14 +104,7 @@ function start(room, song) {
   if (room.queue.some((s) => s.user === song.user)) room.turns.push(song.user);
 }
 export function update(room, actor, { action, id, title, duration }) {
-  const { user, key, waiting } = actor;
-  if (waiting && action === "cancel") {
-    for (const [id, p] of Object.entries(room.pending))
-      if (p.key === key) delete room.pending[id];
-    save(room);
-    return;
-  }
-  check(!waiting, "Awaiting approval.", 403);
+  const { user, key } = actor;
   const host = user === "Host";
   const song = room.queue.find((s) => s.uid === id);
   if (action === "add") {
@@ -151,6 +139,18 @@ export function update(room, actor, { action, id, title, duration }) {
       else room.turns.splice(last, 0, user);
     }
     if (!room.current && room.auto) start(room, ordered(room)[0]);
+  } else if (action === "stopMine") {
+    check(
+      room.current && room.current.uid === id,
+      "This song is no longer playing.",
+      409,
+    );
+    check(
+      room.current.owner === key,
+      "Only the requester can stop this song.",
+      403,
+    );
+    start(room, ordered(room)[0]);
   } else if (action === "remove") {
     check(song, "Song no longer queued.");
     check(
@@ -163,14 +163,6 @@ export function update(room, actor, { action, id, title, duration }) {
   } else {
     check(host, "Host only.", 403);
     switch (action) {
-      case "approve":
-      case "deny": {
-        const request = Object.hasOwn(room.pending, id) && room.pending[id];
-        check(request, "Request expired.");
-        if (action === "approve") room.users[request.key] = request.user;
-        delete room.pending[id];
-        break;
-      }
       case "limit":
         check(
           Number.isInteger(id) && id >= 1 && id <= 10,

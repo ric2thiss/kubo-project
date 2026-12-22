@@ -25,8 +25,7 @@ let timer,
   started = false,
   tab = "songs",
   state,
-  signature,
-  approvalSignature;
+  signature;
 function message(text) {
   const out = el("output");
   out.hidden = false;
@@ -41,7 +40,7 @@ function modal(...nodes) {
 }
 el("#help").onclick = () =>
   modal(
-    "Launch a stage on the TV. Guests scan the QR code, enter their table number and wait for staff approval. Requests rotate between tables. Staff can pause, stop or pick any song. Stop holds the queue until staff resume.",
+    "Launch a stage on the TV. Guests scan the QR code, enter their table number and join immediately. You can remove your requests or stop your own song to advance to the next singer. Requests rotate between tables. Staff can pause, stop or pick any song. Stop holds the queue until staff resume.",
   );
 let leaving = false,
   inFlight = 0;
@@ -86,16 +85,19 @@ function leave() {
   localStorage.removeItem(code);
   location.replace("/");
 }
-el("#cancel").onclick = async () => {
-  await api("", { action: "cancel" });
-  leave();
-};
 async function pairing() {
-  const { image, url } = await api("/qr");
+  const { image, url, wifi } = await api("/qr");
+  if (wifi)
+    el("#wifi").textContent = "Connect to the same Wi-Fi as the TV: " + wifi;
   el("#qr").src = image;
   el("#number").textContent = code;
   el("#share").onclick = () =>
-    modal("Room " + code, el("#qr").cloneNode(), url);
+    modal(
+      "Room " + code,
+      Object.assign(new Image(), { src: image, alt: "Room QR code" }),
+      node("p", el("#wifi").textContent),
+      url,
+    );
 }
 async function command(action, id, extra = {}) {
   const n = ++version;
@@ -138,14 +140,8 @@ for (const id of ["songs", "list", "mine"])
   };
 function render(next) {
   state = next;
-  const { user, queue, current, pending, waiting, auto, limit, elapsed } =
-    state;
+  const { user, queue, current, auto, limit, elapsed } = state;
   el("#home").hidden = true;
-  el("#waiting").hidden = !waiting;
-  if (waiting) {
-    el("#who").textContent = user + " · Room " + code;
-    return;
-  }
   const host = user === "Host";
   if (!started) {
     started = true;
@@ -179,22 +175,10 @@ function render(next) {
     el("#stop").textContent = auto ? "Stop" : "Resume";
     el("#limit").value = limit;
     showPlayer(current, command);
-    const requests = JSON.stringify(pending);
-    if (requests !== approvalSignature) {
-      approvalSignature = requests;
-      el("#approvals").replaceChildren(
-        ...pending.map(({ id, user }) => {
-          const r = node("div", user + " wants to join");
-          r.className = "row";
-          r.append(
-            button("Accept", () => command("approve", id)),
-            button("Decline", () => command("deny", id)),
-          );
-          return r;
-        }),
-      );
-    }
   }
+  const stopMine = el("#stopMine");
+  stopMine.hidden = host || !current?.mine;
+  stopMine.onclick = () => command("stopMine", current.uid);
   el("#allowance").textContent = host
     ? "Staff requests"
     : queue.filter((s) => s.user === user).length +
@@ -248,4 +232,4 @@ if (/^\d{6}$/.test(code)) {
   if (key) refresh();
 }
 if (location.search.includes("closed=1"))
-  message("Room closed or request declined.");
+  message("Room closed or session expired.");

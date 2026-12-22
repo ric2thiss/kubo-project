@@ -429,17 +429,7 @@ select {
   color: #ffba92;
   font-size: 14px;
 }
-#approvals:not(:empty) {
-  background: #4b2633;
-  padding: 0 18px;
-  border-radius: 14px;
-  margin-top: 14px;
-}
-#approvals button:first-child {
-  margin-left: auto;
-  background: #ff9966;
-  color: #251526;
-}
+
 #search input {
   margin: 0;
 }
@@ -519,14 +509,10 @@ output {
   margin-top: 12px;
 }
 #info img,
-#info button,
-#cancel {
+#info button {
   margin-top: 15px;
 }
-#waiting {
-  max-width: 480px;
-  margin-top: 15vh;
-}
+
 :fullscreen body {
   overflow: auto;
 }
@@ -599,13 +585,7 @@ output {
 .host #status:not(:empty) {
   margin-top: 10px;
 }
-#approvals:not(:empty) {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  max-height: 35vh;
-  overflow: auto;
-}
+
 #share img {
   background: white;
 }
@@ -623,4 +603,19 @@ output {
     padding: 8px;
     font-size: 12px;
   }
+}
+#stopMine {
+  color: #ffccbc;
+  margin-top: 14px;
+  border-color: #ff996655;
+}
+#wifi {
+  font-size: 15px;
+  line-height: 1.35;
+  color: #f2d8e7;
+  font-weight: 400;
+  margin-top: 8px;
+}
+#info p {
+  margin: 12px 0;
 }

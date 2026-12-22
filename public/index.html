@@ -113,24 +113,13 @@
         code.
       </p>
     </main>
-    <main hidden id="waiting">
-      <section>
-        <h2>Waiting for the host</h2>
-        <p id="who"></p>
-        Keep this screen open while staff approve your table.<button
-          id="cancel"
-        >
-          Leave
-        </button>
-      </section>
-    </main>
     <main hidden id="room">
       <div id="top">
         <strong id="heading"></strong
         ><button id="full"><i data-lucide="maximize"></i>Fullscreen</button
         ><button id="end">End room</button>
       </div>
-      <div id="approvals"></div>
+
       <div class="layout">
         <div id="performance">
           <div id="stage">
@@ -144,7 +133,8 @@
           <section id="now">
             <div class="eyebrow">Now playing</div>
             <h2 id="current"></h2>
-            <b id="singer"></b>
+            <b id="singer"></b
+            ><button hidden id="stopMine">Stop my song</button>
             <div id="controls">
               <button id="pause">Pause</button
               ><button id="stop"><i data-lucide="square"></i>Stop</button
@@ -158,7 +148,10 @@
         <aside>
           <button id="share">
             <img alt="Room QR code" id="qr" />
-            <div>Scan to join<strong id="number"></strong>Open songbook</div>
+            <div>
+              Scan to join<strong id="number"></strong>
+              <div id="wifi">Connect to the same Wi-Fi as the TV.</div>
+            </div>
           </button>
           <section id="line">
             <div class="eyebrow" id="summary"></div>

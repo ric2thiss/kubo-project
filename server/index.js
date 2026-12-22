@@ -1,5 +1,21 @@
 import express from "express";
 import { rateLimit } from "express-rate-limit";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+async function networkName() {
+  if (process.env.WIFI_NAME !== undefined) return process.env.WIFI_NAME.trim();
+  if (process.platform !== "win32") return "";
+  try {
+    const { stdout } = await promisify(execFile)(
+      "netsh.exe",
+      ["wlan", "show", "interfaces"],
+      { windowsHide: true, timeout: 3000 },
+    );
+    return stdout.match(/^\s*SSID\s*:\s*(.+)$/im)?.[1].trim() || "";
+  } catch {
+    return "";
+  }
+}
 import QRCode from "qrcode";
 import { create, read, join, member, update, view, check } from "./rooms.js";
 import { search } from "./catalog.js";
@@ -52,6 +68,7 @@ app.get("/api/:code/qr", async (req, res) => {
   url.searchParams.set("room", req.room.code);
   res.json({
     url: url.href,
+    wifi: await networkName(),
     image: await QRCode.toDataURL(url.href, { width: 420, margin: 2 }),
   });
 });
@@ -59,7 +76,6 @@ app.get(
   "/api/:code/search",
   rateLimit({ windowMs: 60000, limit: 90 }),
   async (req, res) => {
-    check(!req.actor.waiting, "Awaiting approval.", 403);
     check(
       typeof req.query.q === "string" && req.query.q.trim(),
       "Enter a title or artist.",
@@ -74,10 +90,8 @@ app.get(
   },
 );
 app.use((err, req, res, next) =>
-  res
-    .status(err.status || 500)
-    .json({
-      error: err.status ? err.message : "Service unavailable. Try again.",
-    }),
+  res.status(err.status || 500).json({
+    error: err.status ? err.message : "Service unavailable. Try again.",
+  }),
 );
 app.listen(process.env.PORT || 3000);

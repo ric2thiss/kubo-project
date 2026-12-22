@@ -5,7 +5,12 @@ import { chromium } from "playwright";
 
 test("host and guest room lifecycle", async (t) => {
   const server = spawn(process.execPath, ["server/index.js"], {
-    env: { ...process.env, PORT: "38123", DB_PATH: ":memory:" },
+    env: {
+      ...process.env,
+      WIFI_NAME: "Test Venue",
+      PORT: "38123",
+      DB_PATH: ":memory:",
+    },
     stdio: "inherit",
   });
   t.after(() => server.kill());
@@ -77,9 +82,9 @@ test("host and guest room lifecycle", async (t) => {
   assert.equal(await guest.isVisible("#room"), false);
   await guest.fill("#table", "12");
   await guest.click("#join button");
-  await guest.waitForSelector("#waiting");
-  await host.getByText("Accept", { exact: true }).click();
   await guest.waitForSelector("#search");
+  assert.match(await host.innerText("#wifi"), /same Wi-Fi/);
+  assert.equal(await guest.isVisible("#stopMine"), false);
   assert.equal(await guest.isVisible("#next"), false);
   assert.equal(
     await guest.evaluate(() => document.documentElement.scrollWidth),
@@ -93,7 +98,7 @@ test("host and guest room lifecycle", async (t) => {
     "end",
     "play",
     "limit",
-    "approve",
+
     "resume",
     "finished",
   ]) {
@@ -132,6 +137,9 @@ test("host and guest room lifecycle", async (t) => {
   await host.waitForSelector("#queue >> text=abcdefghijk");
   await host.evaluate(() => window.finish());
   await host.waitForSelector('#player :text("abcdefghijk")');
+  await request("11122233344");
+  await guest.click("#stopMine");
+  await host.waitForSelector('#player :text("11122233344")');
   await host.click("#stop");
   await host.waitForSelector("#idle");
   await host.selectOption("#limit", "1");
