@@ -17,11 +17,15 @@ test(
     await page.goto(process.env.LIVE_URL);
     await page.click("#create");
     await page.waitForSelector("#search");
+    const guest = await browser.newPage();
     try {
-      await page.fill("#search input", "Dancing Queen ABBA");
-      await page.click("#search button");
-      await page.waitForSelector("#results .row");
-      await page
+      await guest.goto(page.url());
+      await guest.fill("#table", "12");
+      await guest.click("#join button");
+      await guest.fill("#search input", "Dancing Queen ABBA");
+      await guest.click("#search button");
+      await guest.waitForSelector("#results .row");
+      await guest
         .locator("#results .row")
         .filter({ hasText: /DANCING QUEEN -\s+ABBA \(HD Karaoke\)/i })
         .first()
@@ -41,6 +45,7 @@ test(
         .getByText(/^0:0[2-9]$/)
         .first()
         .waitFor({ state: "visible" });
+      assert.equal(await page.innerText("#singer"), "Table 12");
       await page.click("#pause");
       await page.waitForFunction(
         () => document.querySelector("#pause").innerText === "Play",

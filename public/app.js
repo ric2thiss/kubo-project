@@ -14,9 +14,9 @@ el("#bars").setAttribute(
     .join(""),
 );
 lucide.createIcons();
-const code = new URLSearchParams(location.search).get("room") || "";
-const base = "/api/" + encodeURIComponent(code);
-const key = localStorage.getItem(code);
+let code = new URLSearchParams(location.search).get("room") || "";
+let base = "/api/" + encodeURIComponent(code);
+let key = localStorage.getItem(code);
 el("#code").value = code;
 import { showPlayer, progress } from "./player.js";
 import { songbook, row, node, button } from "./songbook.js";
@@ -55,7 +55,8 @@ async function api(path = "", data, root = base) {
   const json = await res.json();
   if (!leaving && key && root === base && [401, 404].includes(res.status)) {
     localStorage.removeItem(code);
-    location.replace("/?room=" + code + "&closed=1");
+    leaving = true;
+    location.replace("/?closed=1");
   }
   if (!res.ok) throw Error(json.error);
   return json;
@@ -70,7 +71,14 @@ async function enter(url, data) {
   try {
     const session = await api("", data, url);
     localStorage.setItem(session.code, session.key);
-    location.href = "/?room=" + session.code;
+    if (url === "/api") {
+      // Keep the host's launch gesture in this document for audible playback.
+      code = session.code;
+      key = session.key;
+      base = "/api/" + code;
+      history.replaceState(null, "", "/?room=" + code);
+      refresh();
+    } else location.href = "/?room=" + session.code;
   } finally {
     el("#create").disabled = el("#join button").disabled = false;
   }
@@ -153,6 +161,17 @@ function render(next) {
     if (host) {
       el("#art").append(el(".art").cloneNode(true));
       pairing();
+      window.addEventListener("pagehide", () => {
+        if (!leaving)
+          fetch(base + "/depart", {
+            method: "POST",
+            headers: { Authorization: key },
+            keepalive: true,
+          }).catch(() => {});
+      });
+      window.addEventListener("pageshow", (event) => {
+        if (event.persisted) location.reload();
+      });
       setInterval(() => {
         const p = progress();
         if (p) api("", { action: "progress", ...p }).catch(() => {});
@@ -232,4 +251,4 @@ if (/^\d{6}$/.test(code)) {
   if (key) refresh();
 }
 if (location.search.includes("closed=1"))
-  message("Room closed or session expired.");
+  message("The host disconnected or ended the room.");

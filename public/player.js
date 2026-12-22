@@ -52,7 +52,18 @@ export async function showPlayer(song, command) {
           e.target.getPlayerState() === 1
             ? e.target.pauseVideo()
             : e.target.playVideo();
+        e.target
+          .getIframe?.()
+          .setAttribute(
+            "allow",
+            "autoplay; encrypted-media; fullscreen; picture-in-picture",
+          );
         e.target.playVideo();
+      },
+      onAutoplayBlocked: () => {
+        if (active === uid)
+          status.textContent =
+            "Browser blocked sound. Press Play once on the TV to enable playback.";
       },
       onStateChange: (e) => {
         if (active !== uid) return;

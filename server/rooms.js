@@ -5,6 +5,15 @@ const db = new DatabaseSync(process.env.DB_PATH || "kubo.sqlite");
 db.exec(
   "CREATE TABLE IF NOT EXISTS rooms(code TEXT PRIMARY KEY, data TEXT, updated INTEGER)",
 );
+export function activeCodes() {
+  return db
+    .prepare("SELECT code FROM rooms")
+    .all()
+    .map((row) => row.code);
+}
+export function closeRoom(code) {
+  db.prepare("DELETE FROM rooms WHERE code=?").run(code);
+}
 const token = () => randomBytes(24).toString("hex");
 export function check(ok, message, status = 400) {
   if (!ok) throw Object.assign(new Error(message), { status });
@@ -199,7 +208,7 @@ export function update(room, actor, { action, id, title, duration }) {
         start(room, song);
         break;
       case "end":
-        db.prepare("DELETE FROM rooms WHERE code=?").run(room.code);
+        closeRoom(room.code);
         return;
       default:
         check(false, "Unknown command.");

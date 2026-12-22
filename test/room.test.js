@@ -151,5 +151,24 @@ test("host and guest room lifecycle", async (t) => {
   await host.click("#info button");
   await host.waitForSelector("#create");
   await guest.waitForSelector("#join");
+  // A quick refresh preserves the session. Closing the stage removes it.
+  await host.click("#create");
+  await host.waitForSelector("#share");
+  const roomUrl = host.url();
+  await guest.goto(roomUrl);
+  await guest.fill("#table", "7");
+  await guest.click("#join button");
+  await guest.waitForSelector("#search");
+  await host.reload();
+  await host.waitForSelector("#share");
+  await host.close();
+  await guest.waitForSelector("#join", { timeout: 19000 });
+  const closed = await guest.request.post(
+    "http://localhost:38123/api/" +
+      new URL(roomUrl).searchParams.get("room") +
+      "/join",
+    { data: { table: 9 } },
+  );
+  assert.equal(closed.status(), 404);
   assert.deepEqual(errors, []);
 });

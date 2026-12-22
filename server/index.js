@@ -17,7 +17,17 @@ async function networkName() {
   }
 }
 import QRCode from "qrcode";
-import { create, read, join, member, update, view, check } from "./rooms.js";
+import {
+  activeCodes,
+  closeRoom,
+  create,
+  read,
+  join,
+  member,
+  update,
+  view,
+  check,
+} from "./rooms.js";
 import { search } from "./catalog.js";
 import { networkInterfaces } from "node:os";
 const app = express();
@@ -30,7 +40,25 @@ app.use("/api", (_, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
-app.post("/api", limit, (_, res) => res.json(create()));
+// Only authenticated stage polls renew a room. Allow a short reconnect after navigation.
+const deadlines = new Map();
+function renew(code, ms = 15000) {
+  deadlines.set(code, Date.now() + ms);
+}
+for (const code of activeCodes()) renew(code);
+setInterval(() => {
+  for (const [code, expires] of deadlines) {
+    if (Date.now() >= expires) {
+      closeRoom(code);
+      deadlines.delete(code);
+    }
+  }
+}, 500).unref();
+app.post("/api", limit, (_, res) => {
+  const session = create();
+  renew(session.code);
+  res.json(session);
+});
 app.post("/api/:code/join", limit, (req, res) =>
   res.json(join(read(req.params.code), req.body?.table)),
 );
@@ -39,9 +67,18 @@ app.use("/api/:code", (req, res, next) => {
   req.actor = member(req.room, req.get("Authorization"));
   next();
 });
-app.get("/api/:code", (req, res) => res.json(view(req.room, req.actor)));
+app.get("/api/:code", (req, res) => {
+  if (req.actor.user === "Host") renew(req.room.code);
+  res.json(view(req.room, req.actor));
+});
+app.post("/api/:code/depart", (req, res) => {
+  check(req.actor.user === "Host", "Host only.", 403);
+  renew(req.room.code, 4000);
+  res.sendStatus(204);
+});
 app.post("/api/:code", limit, (req, res) => {
   update(req.room, req.actor, req.body || {});
+  if (req.body?.action === "end") deadlines.delete(req.room.code);
   res.json(
     req.body.action === "end" ? { ended: true } : view(req.room, req.actor),
   );
