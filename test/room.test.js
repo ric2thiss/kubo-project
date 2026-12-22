@@ -37,7 +37,23 @@ test("host and guest room lifecycle", async (t) => {
     page.on("pageerror", (e) => errors.push(e.message));
     await page.route("**/search?*", (route) =>
       route.fulfill({
-        json: [{ id: "WHayJZ3eMcE", title: "Dancing Queen", duration: 256 }],
+        json: [
+          {
+            id: "WHayJZ3eMcE",
+            title: "ABBA - Dancing Queen (Karaoke Version)",
+            duration: 256,
+          },
+          {
+            id: "wrongtrack1",
+            title: "ABBA - Fernando (Karaoke)",
+            duration: 220,
+          },
+          {
+            id: "qjMSGIfB1j8",
+            title: "Dancing Queen - ABBA (HD Karaoke)",
+            duration: 233,
+          },
+        ],
       }),
     );
     await page.route("https://i.ytimg.com/**", (r) => r.abort());
@@ -53,6 +69,7 @@ test("host and guest room lifecycle", async (t) => {
  target.textContent=videoId
  setTimeout(()=>events.onReady({target:this}),1)
  window.finish=()=>events.onStateChange({data:0})
+ window.restricted=()=>events.onError({data:150})
  }
  destroy(){this.target.remove()}
  getCurrentTime(){return 12}
@@ -98,6 +115,7 @@ test("host and guest room lifecycle", async (t) => {
     "end",
     "play",
     "limit",
+    "replace",
 
     "resume",
     "finished",
@@ -126,17 +144,29 @@ test("host and guest room lifecycle", async (t) => {
   }
   await request("abcdefghijk");
   await request("12345678901");
+  await host.evaluate(() => window.restricted());
+  await host.waitForSelector('#player :text("qjMSGIfB1j8")');
+  await guest.waitForSelector('#current:text("HD Karaoke")');
+  assert.equal(await guest.isVisible("#stopMine"), true);
   await guest.click("#mine");
   await guest.waitForSelector("#queue >> text=abcdefghijk");
   await guest.locator("#queue button").first().click();
   await host.waitForSelector("#queue >> text=12345678901");
-  await host.locator("#queue").getByText("Play", { exact: true }).click();
+  // Both matching uploads have failed, so the next queued song must start.
+  await host.evaluate(() => window.restricted());
   await host.waitForSelector('#player :text("12345678901")');
   await guest.click("#songs");
   await request("abcdefghijk");
   await host.waitForSelector("#queue >> text=abcdefghijk");
-  await host.evaluate(() => window.finish());
+  await host.evaluate(() => window.restricted());
   await host.waitForSelector('#player :text("abcdefghijk")');
+  await request("33344455566");
+  await host.waitForSelector("#queue >> text=33344455566");
+  await host.evaluate(() => window.finish());
+  await host.waitForSelector('#player :text("33344455566")');
+  await request("99988877766");
+  await host.locator("#queue").getByText("Play", { exact: true }).click();
+  await host.waitForSelector('#player :text("99988877766")');
   await request("11122233344");
   await guest.click("#stopMine");
   await host.waitForSelector('#player :text("11122233344")');

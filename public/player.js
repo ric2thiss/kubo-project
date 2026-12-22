@@ -14,7 +14,7 @@ function youtube() {
     });
   return loading;
 }
-export async function showPlayer(song, command) {
+export async function showPlayer(song, command, recover) {
   const uid = song?.uid;
   if (active === uid) return;
   active = uid;
@@ -31,6 +31,7 @@ export async function showPlayer(song, command) {
   await youtube();
   if (active !== uid) return;
   const target = document.createElement("div");
+  let recovering = false;
   box.append(target);
   player = new YT.Player(target, {
     host: "https://www.youtube-nocookie.com",
@@ -44,7 +45,7 @@ export async function showPlayer(song, command) {
     },
     events: {
       onReady: (e) => {
-        if (active !== uid) return;
+        if (active !== uid || recovering) return;
         status.textContent = "Press play if the video does not start.";
         pause.disabled = false;
         pause.textContent = "Play";
@@ -66,12 +67,24 @@ export async function showPlayer(song, command) {
             "Browser blocked sound. Press Play once on the TV to enable playback.";
       },
       onStateChange: (e) => {
-        if (active !== uid) return;
+        if (active !== uid || recovering) return;
         pause.textContent = e.data === 1 ? "Pause" : "Play";
         if (e.data === 1) status.textContent = "";
         if (e.data === 0) command("finished", uid);
       },
       onError: (event) => {
+        if (active !== uid || recovering) return;
+        if ([100, 101, 150].includes(event.data)) {
+          recovering = true;
+          pause.disabled = true;
+          status.textContent =
+            "Video unavailable. Looking for another karaoke version…";
+          recover(song).catch(() => {
+            if (active === uid)
+              status.textContent = "Recovery failed. Choose Next to skip.";
+          });
+          return;
+        }
         if (active === uid) {
           status.textContent =
             "This video cannot play here (" +

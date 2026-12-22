@@ -112,7 +112,7 @@ function start(room, song) {
   room.turns = room.turns.filter((u) => u !== song.user);
   if (room.queue.some((s) => s.user === song.user)) room.turns.push(song.user);
 }
-export function update(room, actor, { action, id, title, duration }) {
+export function update(room, actor, { action, id, title, duration, video }) {
   const { user, key } = actor;
   const host = user === "Host";
   const song = room.queue.find((s) => s.uid === id);
@@ -172,6 +172,42 @@ export function update(room, actor, { action, id, title, duration }) {
   } else {
     check(host, "Host only.", 403);
     switch (action) {
+      case "replace": {
+        const current = room.current;
+        if (!current || current.uid !== id) return;
+        const failed = [...(current.failed || []), current.id];
+        check(
+          typeof video === "string" &&
+            /^[\w-]{11}$/.test(video) &&
+            !failed.includes(video) &&
+            failed.length <= 4,
+          "Invalid replacement.",
+        );
+        check(
+          typeof title === "string" &&
+            title.trim() &&
+            title.length <= 160 &&
+            Number.isInteger(duration) &&
+            duration > 0 &&
+            duration <= 86400,
+          "Invalid track.",
+        );
+        if (room.queue.some((s) => s.id === video)) {
+          start(room, ordered(room)[0]);
+          break;
+        }
+        room.current = {
+          ...current,
+          originalTitle: current.originalTitle || current.title,
+          failed,
+          uid: randomUUID(),
+          id: video,
+          title,
+          duration,
+        };
+        room.elapsed = 0;
+        break;
+      }
       case "limit":
         check(
           Number.isInteger(id) && id >= 1 && id <= 10,

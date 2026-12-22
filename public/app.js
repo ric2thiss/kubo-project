@@ -19,6 +19,7 @@ let base = "/api/" + encodeURIComponent(code);
 let key = localStorage.getItem(code);
 el("#code").value = code;
 import { showPlayer, progress } from "./player.js";
+import { replacement } from "./recovery.js";
 import { songbook, row, node, button } from "./songbook.js";
 let timer,
   version = 0,
@@ -107,6 +108,28 @@ async function pairing() {
       url,
     );
 }
+async function recover(song) {
+  let alternative;
+  try {
+    alternative = await replacement(song, state.queue, (q) =>
+      api("/search?q=" + encodeURIComponent(q)),
+    );
+  } catch {
+    // Search is best effort. Do not leave the rest of the room waiting.
+  }
+  if (leaving || state.current?.uid !== song.uid) return;
+  if (alternative && !state.queue.some((s) => s.id === alternative.id)) {
+    await command("replace", song.uid, {
+      video: alternative.id,
+      title: alternative.title,
+      duration: alternative.duration,
+    });
+    message("Playing another karaoke version");
+  } else {
+    await command("finished", song.uid);
+    message("No playable match found. Skipped " + song.title);
+  }
+}
 async function command(action, id, extra = {}) {
   const n = ++version;
   if (action === "end") leaving = true;
@@ -193,7 +216,7 @@ function render(next) {
     if (!current) el("#pause").disabled = true;
     el("#stop").textContent = auto ? "Stop" : "Resume";
     el("#limit").value = limit;
-    showPlayer(current, command);
+    showPlayer(current, command, recover);
   }
   const stopMine = el("#stopMine");
   stopMine.hidden = host || !current?.mine;
