@@ -1,0 +1,31 @@
+{
+  "name": "kubo-project",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "test": "node --test",
+    "start": "node server/index.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ric2thiss/kubo-project.git"
+  },
+  "keywords": [],
+  "author": "Ric Charles Paquibot",
+  "license": "ISC",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/ric2thiss/kubo-project/issues"
+  },
+  "homepage": "https://github.com/ric2thiss/kubo-project#readme",
+  "dependencies": {
+    "@fontsource/outfit": "^5.3.1",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "lucide": "^1.95.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}
