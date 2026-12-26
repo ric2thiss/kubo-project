@@ -41,7 +41,9 @@ test("host and guest room lifecycle", async (t) => {
     page.on("pageerror", (e) => errors.push(e.message));
     await page.route("**/search?*", (route) =>
       route.fulfill({
-        json: [
+        json: route.request().url().includes("mode=all") ? [
+          {id:"regular0001", title:"Original recording", duration:200}
+        ] : [
           {
             id: "WHayJZ3eMcE",
             title: "ABBA - Dancing Queen (Karaoke Version)",
@@ -86,7 +88,11 @@ test("host and guest room lifecycle", async (t) => {
     }),
   );
   await host.goto("http://localhost:38123");
+  await host.click("#help");
+  assert.equal(await host.locator("#guide ol li").count(), 5);
+  await host.click("#guide button");
   await host.click("#create");
+  await host.click("#guide:has-text('Host guide') button");
   await host.waitForFunction(
     () => document.querySelector("#qr").naturalWidth > 0,
   );
@@ -104,6 +110,7 @@ test("host and guest room lifecycle", async (t) => {
   assert.equal(await guest.isVisible("#room"), false);
   await guest.fill("#table", "12");
   await guest.click("#join button");
+  await guest.click("#guide:has-text('Singer guide') button");
   await guest.waitForSelector("#search");
   assert.match(await host.innerText("#wifi"), /same Wi-Fi/);
   assert.equal(await guest.isVisible("#stopMine"), false);
@@ -195,6 +202,17 @@ test("host and guest room lifecycle", async (t) => {
   await host.waitForSelector("#queue >> text=12345678902");
   await host.click("#next");
   await host.waitForSelector('#player :text("12345678902")');
+  await guest.selectOption("#searchMode", "all");
+  await guest.click('[data-video="regular0001"] button');
+  await guest.click("#videoConfirm button:first-of-type");
+  await guest.fill("#request input:first-child", "https://youtu.be/regular0001");
+  await guest.fill("#request input:nth-child(2)", "My Karaoke");
+  await guest.click("#request button");
+  await guest.waitForSelector("#videoConfirm strong:text('Original recording')");
+  await guest.click("#videoConfirm .primary");
+  await host.waitForSelector("#queue >> text=My Karaoke");
+  await host.click("#next");
+  await host.waitForSelector('#player :text("regular0001")');
   await host.click("#end");
   await host.click("#info button");
   await host.waitForSelector("#create");
@@ -207,8 +225,13 @@ test("host and guest room lifecycle", async (t) => {
   await guest.fill("#table", "7");
   await guest.click("#join button");
   await guest.waitForSelector("#search");
+  // Playwright routing disables HTTP caching, forcing even normal reloads
+  // to send the same no-cache header as Ctrl+Shift+R.
+  await host.unrouteAll({ behavior: "wait" });
   await host.reload();
   await host.waitForSelector("#share");
+  assert.equal(await host.isVisible("#guide"), false);
+  assert.equal(await guest.isVisible("#guide"), false);
   await host.close();
   await guest.waitForSelector("#join", { timeout: 19000 });
   const closed = await guest.request.post(

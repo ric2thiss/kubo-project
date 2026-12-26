@@ -24,9 +24,9 @@ async function probe(id) {
   if ([400, 401, 403, 404, 410].includes(response.status)) return false;
   if (!response.ok) throw Error("Video check unavailable");
   const data = await response.json();
-  return data.type === "video" && Boolean(data.html);
+  return data.type === "video" && data.html ? { title: data.title || "" } : false;
 }
-export function canEmbed(id) {
+export function embedInfo(id) {
   if (typeof id !== "string" || !/^[\w-]{11}$/.test(id)) return false;
   const hit = checks.get(id);
   if (hit?.until > Date.now()) return hit.promise;
@@ -37,6 +37,9 @@ export function canEmbed(id) {
   if (checks.size >= 2000) checks.delete(checks.keys().next().value);
   checks.set(id, { promise, until: Date.now() + 900000 });
   return promise;
+}
+export async function canEmbed(id) {
+  return Boolean(await embedInfo(id));
 }
 async function load(url) {
   const res = await fetch(url, {
@@ -117,8 +120,8 @@ async function publicResults(q) {
   });
   return [...results.values()].slice(0, 12);
 }
-export async function search(term) {
-  const q = term.trim().toLowerCase().slice(0, 90) + " karaoke";
+export async function search(term, allVideos = false) {
+  const q = term.trim().toLowerCase().slice(0, 90) + (allVideos ? "" : " karaoke");
   let entry = cache.get(q);
   if (!entry || entry.until <= Date.now()) {
     const value = key

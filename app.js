@@ -18,7 +18,7 @@ async function networkName() {
 }
 import QRCode from "qrcode";
 import { join, member, update, view, check } from "./server/rooms.js";
-import { canEmbed, search } from "./server/catalog.js";
+import { embedInfo, search } from "./server/catalog.js";
 import { networkInterfaces } from "node:os";
 
 const cloud = !!process.env.VERCEL;
@@ -33,6 +33,14 @@ if (cloud) app.set("trust proxy", 1);
 
 const limit = rateLimit({ windowMs: 60000, limit: 180 });
 app.use(express.json({ limit: "4kb" }));
+// A normal reload and a forced reload both use the navigation type "reload".
+// Expose the browser's cache bypass signal without caching it on the HTML.
+app.get(["/", "/index.html"], (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  if (/\bno-cache\b/i.test(req.get("Cache-Control") || ""))
+    res.set("Server-Timing", "kubo-refresh");
+  next();
+});
 app.use(express.static("public"));
 app.use("/icons", express.static("node_modules/lucide/dist/umd"));
 app.use("/fonts", express.static("node_modules/@fontsource/outfit/files"));
@@ -84,14 +92,24 @@ app.post("/api/:code/depart", async (req, res) => {
 });
 app.post("/api/:code", limit, async (req, res) => {
   if (req.body?.action === "add") {
-    await access(req, false, () => ({}));
+    await access(req, false, room => {
+      check(!room.blocked?.includes(req.body.id), "This version failed on the TV. Choose another.");
+      return {};
+    });
     let allowed;
     try {
-      allowed = await canEmbed(req.body.id);
+      allowed = await embedInfo(req.body.id);
     } catch {
       check(false, "Video check unavailable. Please try again.", 503);
     }
     check(allowed, "This video cannot play here. Choose another version.");
+    const karaoke = /\b(karaoke|videoke)\b|カラオケ|노래방/i.test(allowed.title);
+    if (!karaoke && req.body.confirmRegular !== true)
+      return res.status(409).json({
+        error: "Confirm this video before adding it.",
+        confirmVideo: allowed.title || req.body.title,
+      });
+    req.body.regular = !karaoke;
   }
   res.json(
     await access(req, true, (room, actor) => {
@@ -112,12 +130,9 @@ app.get("/api/:code/qr", async (req, res) => {
   );
   if (
     !process.env.PUBLIC_URL &&
-    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].includes(url.hostname)
   ) {
-    const ips = Object.values(networkInterfaces())
-      .flat()
-      .filter((a) => a.family === "IPv4" && !a.internal)
-      .map((a) => a.address);
+    const ips = networkAddresses();
     url.hostname =
       ips.find((x) => x.startsWith("192.168.")) ||
       ips.find((x) => x.startsWith("10.")) ||
@@ -141,7 +156,8 @@ app.get(
     );
     const blocked = await access(req, false, room => ({result:room.blocked || []}));
     try {
-      res.json((await search(req.query.q)).filter(song => !blocked.includes(song.id)));
+      const songs = await search(req.query.q, req.query.mode === "all");
+      res.json(songs.filter(song => !blocked.includes(song.id)));
     } catch {
       res
         .status(503)
@@ -154,3 +170,9 @@ app.use((err, req, res, next) =>
     error: err.status ? err.message : "Service unavailable. Try again.",
   }),
 );
+export function networkAddresses() {
+  return Object.values(networkInterfaces())
+    .flat()
+    .filter((a) => a.family === "IPv4" && !a.internal)
+    .map((a) => a.address);
+}

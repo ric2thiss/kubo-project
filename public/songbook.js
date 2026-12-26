@@ -22,13 +22,42 @@ export function row(song, subtitle, actions) {
   return item;
 }
 export function songbook(api, command, blocked, message) {
+  const mode = el("#searchMode");
+  mode.onchange = () => find(el("#search input").value.trim() || "popular hits");
+  async function queue(id, details) {
+    try {
+      await command("add", id, details);
+      return true;
+    } catch (error) {
+      if (!error.confirmVideo) throw error;
+      const dialog = node("dialog");
+      dialog.id = "videoConfirm";
+      dialog.setAttribute("aria-labelledby", "videoWarning");
+      const heading = node("h2", "This may not be karaoke");
+      heading.id = "videoWarning";
+      const yes = button("Yes, I’m aware · Add to queue", () => dialog.close("yes"));
+      yes.className = "primary";
+      dialog.append(heading, node("strong", error.confirmVideo),
+        node("p", "This video may include lead vocals or have no lyrics on screen. Add it anyway?"),
+        button("Cancel", () => dialog.close()), yes);
+      document.body.append(dialog);
+      const accepted = await new Promise(resolve => {
+        dialog.onclose = () => resolve(dialog.returnValue === "yes");
+        dialog.showModal();
+      });
+      dialog.remove();
+      if (!accepted) return false;
+      await command("add", id, { ...details, confirmRegular: true });
+      return true;
+    }
+  }
   let sequence = 0;
   const results = el("#results");
   async function find(q) {
     const n = ++sequence;
-    results.textContent = "Finding karaoke tracks…";
+    results.textContent = mode.value === "all" ? "Finding videos…" : "Finding karaoke tracks…";
     try {
-      const songs = (await api("/search?q=" + encodeURIComponent(q))).filter(
+      const songs = (await api("/search?q=" + encodeURIComponent(q) + "&mode=" + mode.value)).filter(
         (song) => !blocked().includes(song.id),
       );
       if (sequence !== n) return;
@@ -37,7 +66,7 @@ export function songbook(api, command, blocked, message) {
           const add = button("+ Queue", async () => {
             add.disabled = true;
             try {
-              await command("add", id, { title, duration });
+              await queue(id, { title, duration });
             } catch (error) {
               message(error.message);
             } finally {
@@ -86,8 +115,7 @@ export function songbook(api, command, blocked, message) {
           : null;
     if (!id) return message("Paste a YouTube video link.");
     try {
-      await command("add", id, { title: title.value });
-      e.target.reset();
+      if (await queue(id, { title: title.value })) e.target.reset();
     } catch (error) {
       message(error.message);
     }

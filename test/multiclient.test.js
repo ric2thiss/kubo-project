@@ -15,6 +15,7 @@ test(
     host.setDefaultTimeout(15000);
     await host.goto(process.env.LIVE_URL);
     await host.click("#create");
+    await host.click("#guide button");
     await host.waitForSelector("#qr");
     const url = host.url(),
       code = new URL(url).searchParams.get("room");
@@ -29,6 +30,7 @@ test(
           await p.goto(url);
           await p.fill("#table", String(table));
           await p.click("#join button");
+          await p.click("#guide button");
           await p.waitForSelector("#search");
           await p.click("summary");
           return p;
@@ -54,6 +56,10 @@ test(
         );
         await p.fill("#request input:nth-child(2)", "Track " + i);
         await p.click("#request button");
+        await p.waitForFunction(() =>
+          document.querySelector("#videoConfirm") ||
+          !document.querySelector("#request input").value);
+        if (await p.isVisible("#videoConfirm")) await p.click("#videoConfirm .primary");
         await p.waitForFunction(
           () => document.querySelector("#request input").value === "",
         );

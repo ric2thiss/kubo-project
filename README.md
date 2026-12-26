@@ -1,10 +1,26 @@
-# Kubo Karaoke
+# Kubo Restobar Karaoke
 
 [Deploy on Vercel with Supabase](DEPLOYMENT.md) or follow the local SQLite instructions below.
 
 A TV stage and phone songbook for a shared venue. No account or API key is required for the default setup. Search and playback need internet access.
 
-## Start on the host computer
+## One-click start on Windows
+
+Double-click **Start Kubo.cmd** in the project folder. The launcher checks for Node.js 22.16 or newer and npm, tries to install Node.js LTS with WinGet if needed, and installs missing packages. Allow any installation prompts. If WinGet is unavailable, install [Node.js LTS](https://nodejs.org/) and double-click the launcher again.
+
+Kubo opens in your default browser at http://localhost:3000. Keep the terminal open while using the app. Press **Ctrl+C** in that window to stop it.
+
+## Test from a phone or another computer
+
+The TV host and each singer get separate numbered guides the first time they enter a room in a browser. Choose **How it works** to reopen the guide. An ordinary reload keeps the guide dismissed. A hard refresh (Ctrl+Shift+R in Chrome), clearing site data or using another browser shows it again. Browsers that send a cache bypass on every reload may show it more often.
+
+1. Connect both devices to the same trusted network. If Windows Firewall prompts you, allow Node.js on private networks.
+2. On the host, select **Launch TV stage**. Scan the QR code with your phone, or open the **Network** URL printed in the terminal and enter the room code.
+3. For example, if the terminal shows `Network: http://192.168.1.42:3000`, type that full address into the phone browser. Use your own computer's address. Kubo listens on all IPv4 interfaces (`0.0.0.0`). On a phone, `localhost` points to the phone itself.
+
+If several addresses appear, run `ipconfig` and use the IPv4 address of your active Wi-Fi or Ethernet adapter. Open that Network URL on the host before launching the stage to make the QR code use the same address.
+
+## Manual start
 
 Install Node.js 22.16 or newer, then run these commands in the project folder.
 
@@ -12,6 +28,8 @@ Install Node.js 22.16 or newer, then run these commands in the project folder.
 npm ci
 npm start
 ```
+
+## Run a karaoke session
 
 1. Open http://localhost:3000 in Chrome. Choose **Launch TV stage** and connect the computer to the venue display and speakers. Keep the host browser under staff control.
 2. Guests scan the QR code or visit the venue server and enter the six-digit room code. Each phone must provide a table number (1–9999). Entry is immediate. Table numbers are self-reported.

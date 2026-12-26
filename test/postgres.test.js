@@ -37,6 +37,7 @@ test(
     await page.click("#create");
     await page.fill("input[type=password]", "test-stage");
     await page.click("#info button");
+    await page.click("#guide button");
     await page.waitForSelector("#qr");
     const code = new URL(page.url()).searchParams.get("room");
     const key = await page.evaluate((c) => localStorage.getItem(c), code);

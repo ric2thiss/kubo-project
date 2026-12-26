@@ -81,7 +81,7 @@ function start(room, song) {
   room.turns = room.turns.filter((u) => u !== song.user);
   if (room.queue.some((s) => s.user === song.user)) room.turns.push(song.user);
 }
-export function update(room, actor, { action, id, title, duration, video }) {
+export function update(room, actor, { action, id, title, duration, video, regular }) {
   const { user, key } = actor;
   const host = user === "Host";
   const song = room.queue.find((s) => s.uid === id);
@@ -108,6 +108,7 @@ export function update(room, actor, { action, id, title, duration, video }) {
       id,
       user,
       title: title.trim(),
+      regular: regular === true,
       uid: randomUUID(),
       owner: key,
       duration:

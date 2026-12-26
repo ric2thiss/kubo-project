@@ -1,18 +1,4 @@
 const el = (s) => document.querySelector(s);
-const bars = [
-  2, 4, 6, 10, 18, 10, 25, 34, 17, 9, 19, 41, 28, 13, 25, 57, 32, 16, 26, 46,
-  23, 12, 6, 3,
-];
-el("#bars").setAttribute(
-  "d",
-  bars
-    .map((h, i) =>
-      [i * 8 + 4, 516 - i * 8]
-        .map((x) => "M" + x + " " + (84 - h) + "v" + 2 * h)
-        .join(""),
-    )
-    .join(""),
-);
 lucide.createIcons();
 let code = new URLSearchParams(location.search).get("room") || "";
 let base = "/api/" + encodeURIComponent(code);
@@ -39,10 +25,8 @@ function modal(...nodes) {
   el("#info").replaceChildren(...nodes);
   el("dialog").showModal();
 }
-el("#help").onclick = () =>
-  modal(
-    "Launch a stage on the TV. Guests scan the QR code, enter their table number and join immediately. You can remove your requests or stop your own song to advance to the next singer. Requests rotate between tables. Staff can pause, stop or pick any song. Stop holds the queue until staff resume.",
-  );
+import { showGuide } from "./guide.js";
+el("#help").onclick = () => showGuide(document.body.className);
 let leaving = false,
   inFlight = 0;
 async function api(path = "", data, root = base) {
@@ -73,6 +57,7 @@ async function api(path = "", data, root = base) {
       modal(form);
       input.focus();
     });
+
     if (!password) throw Error("Stage launch cancelled.");
     return api(path, { ...data, password }, root);
   }
@@ -84,7 +69,7 @@ async function api(path = "", data, root = base) {
     leaving = true;
     location.replace("/?closed=1");
   }
-  if (!res.ok) throw Error(json.error);
+  if (!res.ok) throw Object.assign(Error(json.error), { confirmVideo: json.confirmVideo });
   return json;
 }
 async function enter(url, data) {
@@ -134,6 +119,11 @@ async function pairing() {
     );
 }
 async function recover(song) {
+  if (song.regular) {
+    await command("unavailable", song.uid);
+    message("Video unavailable. Skipped " + song.title);
+    return;
+  }
   let alternative;
   try {
     alternative = await replacement(song, state.queue, (q) =>
@@ -228,6 +218,7 @@ function render(next) {
       }, 10000);
     }
     songbook(api, command, () => state.blocked || [], message);
+    showGuide(host ? "host" : "guest", true);
   }
   el("#book").hidden = !host && tab !== "songs";
   el("aside").hidden = !host && tab === "songs";

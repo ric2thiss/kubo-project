@@ -16,12 +16,14 @@ test(
     page.setDefaultTimeout(18000);
     await page.goto(process.env.LIVE_URL);
     await page.click("#create");
+    await page.click("#guide button");
     await page.waitForSelector("#search");
     const guest = await browser.newPage();
     try {
       await guest.goto(page.url());
       await guest.fill("#table", "12");
       await guest.click("#join button");
+      await guest.click("#guide button");
       await guest.fill("#search input", "Dancing Queen ABBA");
       await guest.click("#search button");
       await guest.waitForSelector("#results .row");

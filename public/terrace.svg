@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 510 380">
+<defs>
+<radialGradient id="glow"><stop stop-color="#ffb840" stop-opacity=".75"/><stop offset="1" stop-color="#ff8b13" stop-opacity="0"/></radialGradient>
+<radialGradient id="shade"><stop stop-color="#fff3ae"/><stop offset=".6" stop-color="#ffaa37"/><stop offset="1" stop-color="#935117"/></radialGradient>
+<pattern id="weave" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 0L6 6M6 0L0 6" stroke="#763806" stroke-width=".9"/></pattern>
+<g id="bulb"><circle cy="6" r="17" fill="url(#glow)"/><path d="M0 0V5" stroke="#af8750" stroke-width="3"/><ellipse cy="7" rx="2.6" ry="3.6" fill="#fff6cc"/></g>
+<path id="basket" d="M-19 0Q-42 7 -40 43L-39 58Q0 73 39 58L40 43Q42 7 19 0Z"/>
+<g id="lamp"><circle cy="36" r="115" fill="url(#glow)" opacity=".54"/><rect x="-19" y="-6" width="38" height="10" rx="4" fill="#b77735"/><use href="#basket" fill="url(#shade)"/><use href="#basket" fill="url(#weave)"/><ellipse cy="59" rx="38" ry="7" fill="#ffe7a4" stroke="#be7823" stroke-width="3"/></g>
+</defs>
+<path d="M0 23Q255 196 510 -20M97 0V177M290 0V126" fill="none" stroke="#826841" stroke-width="1.4"/>
+<use href="#bulb" x="5" y="26"/>
+<use href="#bulb" x="39" y="47"/>
+<use href="#bulb" x="73" y="65"/>
+<use href="#bulb" x="107" y="79"/>
+<use href="#bulb" x="141" y="89"/>
+<use href="#bulb" x="175" y="96"/>
+<use href="#bulb" x="209" y="100"/>
+<use href="#bulb" x="243" y="100"/>
+<use href="#bulb" x="277" y="96"/>
+<use href="#bulb" x="311" y="89"/>
+<use href="#bulb" x="345" y="79"/>
+<use href="#bulb" x="379" y="65"/>
+<use href="#bulb" x="413" y="48"/>
+<use href="#bulb" x="447" y="27"/>
+<use href="#bulb" x="481" y="3"/>
+<use href="#lamp" transform="translate(97 177)"/><use href="#lamp" transform="translate(290 126) scale(.63)"/>
+</svg>
