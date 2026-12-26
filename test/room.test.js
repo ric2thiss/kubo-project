@@ -69,7 +69,8 @@ test("host and guest room lifecycle", async (t) => {
  target.textContent=videoId
  setTimeout(()=>events.onReady({target:this}),1)
  window.finish=()=>events.onStateChange({data:0})
- window.restricted=()=>events.onError({data:150})
+ window.interrupt=()=>this.pauseVideo()
+ window.restricted=(data=150)=>events.onError({data})
  }
  destroy(){this.target.remove()}
  getCurrentTime(){return 12}
@@ -132,7 +133,11 @@ test("host and guest room lifecycle", async (t) => {
   await host.waitForSelector('#player :text("WHayJZ3eMcE")');
   await host.click("#pause");
   await host.waitForSelector('#pause:text-is("Play")');
+  await host.waitForTimeout(1800);
+  assert.equal(await host.textContent("#pause"), "Play");
   await host.click("#pause");
+  await host.evaluate(() => window.interrupt());
+  await host.waitForSelector('#pause:text-is("Pause")', { timeout: 5000 });
   await guest.click("summary");
   async function request(id) {
     await guest.fill("#request input:first-child", "https://youtu.be/" + id);
@@ -153,7 +158,7 @@ test("host and guest room lifecycle", async (t) => {
   await guest.locator("#queue button").first().click();
   await host.waitForSelector("#queue >> text=12345678901");
   // Both matching uploads have failed, so the next queued song must start.
-  await host.evaluate(() => window.restricted());
+  await host.evaluate(() => window.restricted(5));
   await host.waitForSelector('#player :text("12345678901")');
   await guest.click("#songs");
   await request("abcdefghijk");
