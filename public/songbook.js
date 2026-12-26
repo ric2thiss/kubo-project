@@ -85,10 +85,13 @@ export function songbook(api, command, blocked, message) {
         }),
       );
       if (!songs.length)
-        results.textContent =
-          "No playable versions found. Try another title or YouTube link.";
+        results.replaceChildren(
+          node("p", "No matching videos could be played here. Try the song title and artist or paste another YouTube link."),
+          button("Search again", () => find(q)),
+        );
     } catch (e) {
-      if (sequence === n) results.textContent = e.message;
+      if (sequence === n)
+        results.replaceChildren(node("p", e.message), button("Retry search", () => find(q)));
     }
   }
   el("#search").onsubmit = (e) => {

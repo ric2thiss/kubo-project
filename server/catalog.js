@@ -21,10 +21,11 @@ async function probe(id) {
   const response = await fetch("https://www.youtube.com/oembed?" + query, {
     signal: AbortSignal.timeout(4000),
   });
-  if ([400, 401, 403, 404, 410].includes(response.status)) return false;
+  if ([400, 401, 404, 410].includes(response.status)) return false;
   if (!response.ok) throw Error("Video check unavailable");
   const data = await response.json();
-  return data.type === "video" && data.html ? { title: data.title || "" } : false;
+  if (data.type !== "video" || !data.html) throw Error("Invalid embed response");
+  return { title: data.title || "" };
 }
 export function embedInfo(id) {
   if (typeof id !== "string" || !/^[\w-]{11}$/.test(id)) return false;
@@ -66,7 +67,7 @@ async function official(q) {
     part: "snippet",
     videoEmbeddable: true,
     videoSyndicated: true,
-    maxResults: 12,
+    maxResults: 30,
   });
   if (!results.items.length) return [];
   const details = await api("videos", {
@@ -104,8 +105,10 @@ async function publicResults(q) {
   const results = new Map();
   JSON.parse(initial, (_, item) => {
     const video = item?.videoRenderer;
-    const time = video?.lengthText?.simpleText;
-    const title = video?.title?.runs?.[0]?.text;
+    const time = video?.lengthText?.simpleText ??
+      video?.thumbnailOverlays?.find(o => o.thumbnailOverlayTimeStatusRenderer)
+        ?.thumbnailOverlayTimeStatusRenderer?.text?.simpleText;
+    const title = video?.title?.runs?.map(run => run.text).join("") || video?.title?.simpleText;
     if (
       title &&
       time &&
@@ -118,10 +121,9 @@ async function publicResults(q) {
     }
     return item;
   });
-  return [...results.values()].slice(0, 12);
+  return [...results.values()].slice(0, 30);
 }
-export async function search(term, allVideos = false) {
-  const q = term.trim().toLowerCase().slice(0, 90) + (allVideos ? "" : " karaoke");
+async function candidates(q) {
   let entry = cache.get(q);
   if (!entry || entry.until <= Date.now()) {
     const value = key
@@ -135,14 +137,67 @@ export async function search(term, allVideos = false) {
     cache.delete(q);
     throw error;
   });
-  const results = await Promise.allSettled(
-    songs.map((song) => canEmbed(song.id)),
-  );
-  const playable = songs.filter((song, i) => results[i].value === true);
-  if (
-    !playable.length &&
-    results.some((result) => result.status === "rejected")
-  )
-    throw Error("Video checks unavailable");
+  if (!songs.length) cache.delete(q);
+  return songs;
+}
+
+export async function search(term, allVideos = false, blocked = []) {
+  const base = term.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 90);
+  const main = findVideos(base, allVideos, blocked);
+  if (key || base !== "popular hits" || allVideos) return main;
+  // Only the starter songbook can use a different topic if YouTube is slow.
+  let timer;
+  const backup = new Promise((resolve, reject) => {
+    timer = setTimeout(() => findVideos("opm hits", false, blocked).then(resolve, reject), 2500);
+  });
+  const nonempty = async promise => {
+    const songs = await promise;
+    if (!songs.length) throw Error("Empty songbook");
+    return songs;
+  };
+  try {
+    return await Promise.any([nonempty(main), nonempty(backup)]);
+  } catch {
+    return main;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function findVideos(base, allVideos, blocked) {
+  const title = base.replace(/\b(karaoke|videoke)\b/g, " ").replace(/\s+/g, " ").trim();
+  const first = allVideos || /\b(karaoke|videoke)\b/.test(base) ? base : base + " karaoke";
+  const alternative = allVideos ? base + " music video" :
+    title + (/\bvideoke\b/.test(base) ? " karaoke" : " videoke");
+  const seen = new Set(blocked);
+  const playable = [];
+  let unavailable = false;
+  for (const q of [first, alternative]) {
+    let songs;
+    try {
+      songs = (await candidates(q)).filter(song => !seen.has(song.id));
+    } catch {
+      unavailable = true;
+      continue;
+    }
+    // Preserve search ranking while limiting the number of simultaneous checks.
+    for (let i = 0; i < songs.length; i += 6) {
+      const batch = songs.slice(i, i + 6);
+      const checks = await Promise.allSettled(batch.map(song => canEmbed(song.id)));
+      for (const [index, result] of checks.entries()) {
+        const song = batch[index];
+        if (result.status === "rejected") {
+          unavailable = true;
+          continue;
+        }
+        if (result.value && !seen.has(song.id)) playable.push(song);
+        seen.add(song.id);
+      }
+      if (playable.length >= 12) return playable.slice(0, 12);
+      if (checks.every(check => check.status === "rejected")) break;
+    }
+    if (playable.length) break;
+  }
+  if (!playable.length && unavailable) throw Error("Video checks unavailable");
   return playable;
 }

@@ -1,6 +1,49 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+test("search reaches later uploads and retries when all matches are blocked", async t => {
+  process.env.YOUTUBE_API_KEY = "";
+  const {search} = await import("../server/catalog.js?deep");
+  const queries = [];
+  const ids = Array.from({length: 13}, (_,i) => String(i).padStart(11,"0"));
+  const extra = "nextvideo01";
+  t.mock.method(globalThis,"fetch",async input=>{
+    const url = new URL(input);
+    if (url.pathname === "/oembed") {
+      const id = new URL(url.searchParams.get("url")).searchParams.get("v");
+      return [ids[12],extra].includes(id) ?
+        Response.json({type:"video",html:"<iframe></iframe>"}) :
+        new Response(null,{status:401});
+    }
+    const q = url.searchParams.get("search_query");
+    queries.push(q);
+    const videos = (q.endsWith("videoke") ? [ids[12],extra] : ids).map(videoId=>({
+      videoRenderer:{videoId,title:{simpleText:"Test Karaoke"},lengthText:{simpleText:"3:30"}}
+    }));
+    return new Response("var ytInitialData = "+JSON.stringify(videos)+";</script>");
+  });
+  assert.deepEqual((await search("Test karaoke")).map(s=>s.id),[ids[12]]);
+  assert.deepEqual((await search("Test",false,[ids[12]])).map(s=>s.id),[extra]);
+  assert.deepEqual(queries,["test karaoke","test videoke"]);
+});
+
+test("empty pages and temporary check failures don't poison repeat searches", async t=>{
+  process.env.YOUTUBE_API_KEY="";
+  const {search}=await import("../server/catalog.js?retry");
+  let pages=0, probes=0;
+  t.mock.method(globalThis,"fetch",async input=>{
+    if(new URL(input).pathname==="/oembed"){
+      if(++probes===1) return new Response(null,{status:503});
+      return Response.json({type:"video",html:"<iframe></iframe>"});
+    }
+    const videos=++pages<=2?[]:[{videoRenderer:{videoId:"allowed0001",title:{simpleText:"Test"},lengthText:{simpleText:"3:00"}}}];
+    return new Response("var ytInitialData = "+JSON.stringify(videos)+";</script>");
+  });
+  assert.deepEqual(await search("Test"),[]);
+  assert.equal((await search("Test")).length,1);
+  assert.equal((await search("Test")).length,1);
+});
+
 for (const key of ["", "test-key"]) {
   test(
     key

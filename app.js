@@ -156,8 +156,7 @@ app.get(
     );
     const blocked = await access(req, false, room => ({result:room.blocked || []}));
     try {
-      const songs = await search(req.query.q, req.query.mode === "all");
-      res.json(songs.filter(song => !blocked.includes(song.id)));
+      res.json(await search(req.query.q, req.query.mode === "all", blocked));
     } catch {
       res
         .status(503)
