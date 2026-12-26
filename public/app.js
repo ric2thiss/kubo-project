@@ -151,7 +151,7 @@ async function recover(song) {
     });
     message("Playing another karaoke version");
   } else {
-    await command("finished", song.uid);
+    await command("unavailable", song.uid);
     message("No playable match found. Skipped " + song.title);
   }
 }
@@ -196,6 +196,8 @@ for (const id of ["songs", "list", "mine"])
   };
 function render(next) {
   state = next;
+  for (const item of document.querySelectorAll("#results [data-video]"))
+    if (state.blocked?.includes(item.dataset.video)) item.remove();
   const { user, queue, current, auto, limit, elapsed } = state;
   el("#home").hidden = true;
   const host = user === "Host";
@@ -225,7 +227,7 @@ function render(next) {
         if (p) api("", { action: "progress", ...p }).catch(() => {});
       }, 10000);
     }
-    songbook(api, command);
+    songbook(api, command, () => state.blocked || [], message);
   }
   el("#book").hidden = !host && tab !== "songs";
   el("aside").hidden = !host && tab === "songs";

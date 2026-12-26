@@ -21,14 +21,16 @@ export function row(song, subtitle, actions) {
   item.append(image, title, ...actions);
   return item;
 }
-export function songbook(api, command) {
+export function songbook(api, command, blocked, message) {
   let sequence = 0;
   const results = el("#results");
   async function find(q) {
     const n = ++sequence;
     results.textContent = "Finding karaoke tracks…";
     try {
-      const songs = await api("/search?q=" + encodeURIComponent(q));
+      const songs = (await api("/search?q=" + encodeURIComponent(q))).filter(
+        (song) => !blocked().includes(song.id),
+      );
       if (sequence !== n) return;
       results.replaceChildren(
         ...songs.map(({ id, title, duration }) => {
@@ -36,22 +38,26 @@ export function songbook(api, command) {
             add.disabled = true;
             try {
               await command("add", id, { title, duration });
+            } catch (error) {
+              message(error.message);
             } finally {
               add.disabled = false;
             }
           });
-          return row(
+          const result = row(
             { id, title },
             Math.floor(duration / 60) +
               ":" +
               String(duration % 60).padStart(2, "0"),
             [add],
           );
+          result.dataset.video = id;
+          return result;
         }),
       );
       if (!songs.length)
         results.textContent =
-          "No songs found. Try another title or paste a YouTube link.";
+          "No playable versions found. Try another title or YouTube link.";
     } catch (e) {
       if (sequence === n) results.textContent = e.message;
     }
@@ -78,9 +84,13 @@ export function songbook(api, command) {
         : /(^|\.)youtube\.com$/.test(url?.hostname)
           ? url.searchParams.get("v") || url.pathname.split("/").pop()
           : null;
-    if (!id) throw Error("Paste a YouTube video link.");
-    await command("add", id, { title: title.value });
-    e.target.reset();
+    if (!id) return message("Paste a YouTube video link.");
+    try {
+      await command("add", id, { title: title.value });
+      e.target.reset();
+    } catch (error) {
+      message(error.message);
+    }
   };
   find("popular hits");
 }

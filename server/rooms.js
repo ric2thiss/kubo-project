@@ -67,6 +67,7 @@ export function view(room, actor) {
     limit,
     auto,
     elapsed,
+    blocked: room.blocked || [],
     current: publicSong(room.current),
     queue: ordered(room).map(publicSong),
   };
@@ -85,6 +86,10 @@ export function update(room, actor, { action, id, title, duration, video }) {
   const host = user === "Host";
   const song = room.queue.find((s) => s.uid === id);
   if (action === "add") {
+    check(
+      !room.blocked?.includes(id),
+      "This version failed on the TV. Choose another.",
+    );
     check(typeof id === "string" && /^[\w-]{11}$/.test(id), "Invalid video.");
     check(
       typeof title === "string" && title.trim() && title.length <= 160,
@@ -143,6 +148,8 @@ export function update(room, actor, { action, id, title, duration, video }) {
       case "replace": {
         const current = room.current;
         if (!current || current.uid !== id) return;
+        check(!room.blocked?.includes(video), "This version failed on the TV.");
+        (room.blocked ??= []).push(current.id);
         const failed = [...(current.failed || []), current.id];
         check(
           typeof video === "string" &&
@@ -199,8 +206,11 @@ export function update(room, actor, { action, id, title, duration, video }) {
         );
         room.elapsed = duration;
         break;
+      case "unavailable":
       case "finished":
         if (!room.current || room.current.uid !== id) return;
+        if (action === "unavailable")
+          (room.blocked ??= []).push(room.current.id);
       // Only the active video may advance the queue.
       case "next":
         room.auto = true;

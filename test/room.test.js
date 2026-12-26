@@ -4,15 +4,19 @@ import { spawn } from "node:child_process";
 import { chromium } from "playwright";
 
 test("host and guest room lifecycle", async (t) => {
-  const server = spawn(process.execPath, ["server/index.js"], {
-    env: {
-      ...process.env,
-      WIFI_NAME: "Test Venue",
-      PORT: "38123",
-      DB_PATH: ":memory:",
+  const server = spawn(
+    process.execPath,
+    ["--import", "./fixtures/embeds.js", "server/index.js"],
+    {
+      env: {
+        ...process.env,
+        WIFI_NAME: "Test Venue",
+        PORT: "38123",
+        DB_PATH: ":memory:",
+      },
+      stdio: "inherit",
     },
-    stdio: "inherit",
-  });
+  );
   t.after(() => server.kill());
   const browser = await chromium.launch({ channel: "chrome" });
   t.after(() => browser.close());
@@ -178,10 +182,19 @@ test("host and guest room lifecycle", async (t) => {
   await host.click("#stop");
   await host.waitForSelector("#idle");
   await host.selectOption("#limit", "1");
-  await request("12345678901");
-  await host.waitForSelector("#queue >> text=12345678901");
+  for (const id of ["12345678901", "blocked0001"]) {
+    await guest.fill("#request input:first-child", "https://youtu.be/" + id);
+    await guest.fill("#request input:nth-child(2)", id);
+    const rejected = guest.waitForResponse(
+      (r) => r.request().method() === "POST" && r.status() === 400,
+    );
+    await guest.click("#request button");
+    await rejected;
+  }
+  await request("12345678902");
+  await host.waitForSelector("#queue >> text=12345678902");
   await host.click("#next");
-  await host.waitForSelector('#player :text("12345678901")');
+  await host.waitForSelector('#player :text("12345678902")');
   await host.click("#end");
   await host.click("#info button");
   await host.waitForSelector("#create");

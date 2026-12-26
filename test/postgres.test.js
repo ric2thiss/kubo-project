@@ -15,6 +15,7 @@ test(
     );
     process.env.SUPABASE_DB_URL = url.href;
     process.env.KUBO_HOST_PASSWORD = "test-stage";
+    await import("../fixtures/embeds.js");
     const { pool } = await import("../server/postgres.js");
     t.after(() => pool.end());
     await pool.query(

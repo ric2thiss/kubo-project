@@ -20,8 +20,18 @@ export async function replacement(song, queue, search) {
   const terms = words(song.originalTitle || song.title);
   if (!terms.length) return;
   const candidates = await search(terms.join(" "));
+  const sortedTerms = [...terms].sort().join(" ");
   return candidates
     .filter((item) => {
+      if (
+        !/^[\w-]{11}$/.test(item.id) ||
+        !item.title?.trim() ||
+        item.title.length > 160 ||
+        !Number.isInteger(item.duration) ||
+        item.duration < 1 ||
+        item.duration > 86400
+      )
+        return false;
       if (failed.has(item.id) || queue.some((s) => s.id === item.id))
         return false;
       if (!/\b(karaoke|videoke|instrumental)\b/i.test(item.title)) return false;
@@ -35,11 +45,7 @@ export async function replacement(song, queue, search) {
       const exactSegment = item.title
         .split(/\s+[-–—|]\s+|[()]/)
         .some((part) => words(part).join(" ") === terms.join(" "));
-      return (
-        exactSegment ||
-        (tokens.length === terms.length &&
-          terms.every((term) => tokens.includes(term)))
-      );
+      return exactSegment || tokens.sort().join(" ") === sortedTerms;
     })
     .sort((a, b) => words(a.title).length - words(b.title).length)[0];
 }

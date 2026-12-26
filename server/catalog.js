@@ -1,5 +1,43 @@
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+
+function localKey() {
+  if (process.env.VERCEL) return "";
+  try {
+    return parseEnv(readFileSync(new URL("../.env", import.meta.url), "utf8"))
+      .YOUTUBE_API_KEY;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+}
 const cache = new Map();
-const key = process.env.YOUTUBE_API_KEY;
+const key = (process.env.YOUTUBE_API_KEY ?? localKey())?.trim();
+const checks = new Map();
+async function probe(id) {
+  const query = new URLSearchParams({
+    url: "https://www.youtube.com/watch?v=" + id,
+    format: "json",
+  });
+  const response = await fetch("https://www.youtube.com/oembed?" + query, {
+    signal: AbortSignal.timeout(4000),
+  });
+  if ([400, 401, 403, 404, 410].includes(response.status)) return false;
+  if (!response.ok) throw Error("Video check unavailable");
+  const data = await response.json();
+  return data.type === "video" && Boolean(data.html);
+}
+export function canEmbed(id) {
+  if (typeof id !== "string" || !/^[\w-]{11}$/.test(id)) return false;
+  const hit = checks.get(id);
+  if (hit?.until > Date.now()) return hit.promise;
+  const promise = probe(id).catch((error) => {
+    checks.delete(id);
+    throw error;
+  });
+  if (checks.size >= 2000) checks.delete(checks.keys().next().value);
+  checks.set(id, { promise, until: Date.now() + 900000 });
+  return promise;
+}
 async function load(url) {
   const res = await fetch(url, {
     signal: AbortSignal.timeout(10000),
@@ -24,23 +62,31 @@ async function official(q) {
     type: "video",
     part: "snippet",
     videoEmbeddable: true,
+    videoSyndicated: true,
     maxResults: 12,
   });
   if (!results.items.length) return [];
   const details = await api("videos", {
-    part: "snippet,contentDetails",
+    part: "snippet,contentDetails,status",
     id: results.items.map((s) => s.id.videoId).join(","),
   });
-  return details.items.map(({ id, snippet, contentDetails }) => {
-    const [, h, m, s] =
-      contentDetails.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/) ||
-      [];
-    return {
-      id,
-      title: snippet.title,
-      duration: (+h || 0) * 3600 + (+m || 0) * 60 + (+s || 0),
-    };
-  });
+  return details.items
+    .filter(
+      ({ status, contentDetails }) =>
+        status?.embeddable &&
+        status.privacyStatus === "public" &&
+        contentDetails.contentRating?.ytRating !== "ytAgeRestricted",
+    )
+    .map(({ id, snippet, contentDetails }) => {
+      const [, h, m, s] =
+        contentDetails.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/) ||
+        [];
+      return {
+        id,
+        title: snippet.title,
+        duration: (+h || 0) * 3600 + (+m || 0) * 60 + (+s || 0),
+      };
+    });
 }
 // Best effort for local installations without a Data API key.
 async function publicResults(q) {
@@ -73,9 +119,27 @@ async function publicResults(q) {
 }
 export async function search(term) {
   const q = term.trim().toLowerCase().slice(0, 90) + " karaoke";
-  if (cache.get(q)?.until > Date.now()) return cache.get(q).value;
-  const value = await (key ? official : publicResults)(q);
-  if (cache.size >= 150) cache.delete(cache.keys().next().value);
-  cache.set(q, { value, until: Date.now() + 900000 });
-  return value;
+  let entry = cache.get(q);
+  if (!entry || entry.until <= Date.now()) {
+    const value = key
+      ? official(q).catch(() => publicResults(q))
+      : publicResults(q);
+    if (cache.size >= 150) cache.delete(cache.keys().next().value);
+    entry = { value, until: Date.now() + 900000 };
+    cache.set(q, entry);
+  }
+  const songs = await entry.value.catch((error) => {
+    cache.delete(q);
+    throw error;
+  });
+  const results = await Promise.allSettled(
+    songs.map((song) => canEmbed(song.id)),
+  );
+  const playable = songs.filter((song, i) => results[i].value === true);
+  if (
+    !playable.length &&
+    results.some((result) => result.status === "rejected")
+  )
+    throw Error("Video checks unavailable");
+  return playable;
 }

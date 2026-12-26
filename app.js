@@ -18,7 +18,7 @@ async function networkName() {
 }
 import QRCode from "qrcode";
 import { join, member, update, view, check } from "./server/rooms.js";
-import { search } from "./server/catalog.js";
+import { canEmbed, search } from "./server/catalog.js";
 import { networkInterfaces } from "node:os";
 
 const cloud = !!process.env.VERCEL;
@@ -83,6 +83,16 @@ app.post("/api/:code/depart", async (req, res) => {
   res.sendStatus(204);
 });
 app.post("/api/:code", limit, async (req, res) => {
+  if (req.body?.action === "add") {
+    await access(req, false, () => ({}));
+    let allowed;
+    try {
+      allowed = await canEmbed(req.body.id);
+    } catch {
+      check(false, "Video check unavailable. Please try again.", 503);
+    }
+    check(allowed, "This video cannot play here. Choose another version.");
+  }
   res.json(
     await access(req, true, (room, actor) => {
       update(room, actor, req.body || {});
@@ -129,9 +139,9 @@ app.get(
       typeof req.query.q === "string" && req.query.q.trim(),
       "Enter a title or artist.",
     );
-    await access(req, false, () => ({}));
+    const blocked = await access(req, false, room => ({result:room.blocked || []}));
     try {
-      res.json(await search(req.query.q));
+      res.json((await search(req.query.q)).filter(song => !blocked.includes(song.id)));
     } catch {
       res
         .status(503)
