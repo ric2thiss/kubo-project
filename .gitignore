@@ -3,3 +3,7 @@ node_modules/
 .env
 *.log
 
+.env.*
+.vercel/
+public/icons/
+public/fonts/

@@ -51,6 +51,31 @@ async function api(path = "", data, root = base) {
     headers: { Authorization: key || "", "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
+  if (res.status === 403 && root === "/api" && !data?.password) {
+    const password = await new Promise((resolve) => {
+      const form = document.createElement("form");
+      const input = Object.assign(document.createElement("input"), {
+        type: "password",
+        placeholder: "Stage password",
+        required: true,
+        autocomplete: "current-password",
+      });
+      const submit = Object.assign(document.createElement("button"), {
+        textContent: "Launch stage",
+      });
+      form.append(input, submit);
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        resolve(input.value);
+        el("dialog").close();
+      };
+      el("dialog").addEventListener("close", () => resolve(""), { once: true });
+      modal(form);
+      input.focus();
+    });
+    if (!password) throw Error("Stage launch cancelled.");
+    return api(path, { ...data, password }, root);
+  }
   if (res.status === 429)
     throw Error("Too many requests. Please wait a minute.");
   const json = await res.json();
@@ -266,7 +291,14 @@ async function refresh() {
   } catch (error) {
     message(error.message);
   } finally {
-    setTimeout(refresh, 1200);
+    setTimeout(
+      refresh,
+      location.protocol === "https:"
+        ? state?.user === "Host"
+          ? 2500
+          : 5000
+        : 1200,
+    );
   }
 }
 if (/^\d{6}$/.test(code)) {

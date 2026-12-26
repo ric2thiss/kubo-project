@@ -1,5 +1,7 @@
 # Kubo Karaoke
 
+[Deploy on Vercel with Supabase](DEPLOYMENT.md) or follow the local SQLite instructions below.
+
 A TV stage and phone songbook for a shared venue. No account or API key is required for the default setup. Search and playback need internet access.
 
 ## Start on the host computer
@@ -28,7 +30,7 @@ The queue rotates between tables in request order within each table. Staff can s
 
 ## Code and tests
 
-- server/index.js handles routes and QR generation. server/rooms.js handles SQLite storage, permissions and rotation. server/catalog.js handles song lookup.
+- app.js handles routes and QR generation. server/rooms.js handles permissions and rotation. server/sqlite.js and server/postgres.js handle storage. server/catalog.js handles song lookup.
 - public/app.js handles the lobby and queue. public/player.js controls the TV player. public/songbook.js renders results and requests.
 - Run `npm test` with Google Chrome installed. The isolated suite uses port 38123, an in-memory database and simulated YouTube events.
 - To include live search and muted playback, start the app, then run `$env:LIVE_URL='http://localhost:3000'; npm test` in a second PowerShell window. This creates and closes a temporary room and depends on an available Dancing Queen karaoke video.

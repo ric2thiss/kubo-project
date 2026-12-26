@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 process.env.DB_PATH = ":memory:";
-const { create, read, join, member, view, update } =
-  await import("../server/rooms.js");
+import { join, member, view, update } from "../server/rooms.js";
+const { create, read, transact } = await import("../server/sqlite.js");
 test("instant entry, shared limits, ownership, rotation, stale player events and room closure", () => {
   const { code, key } = create();
   const room = read(code),
@@ -30,7 +30,7 @@ test("instant entry, shared limits, ownership, rotation, stale player events and
   add(b, 5);
   add(b, 6);
   assert.deepEqual(
-    view(read(code), a).queue.map((s) => s.title),
+    view(room, a).queue.map((s) => s.title),
     ["5", "2", "6", "3"],
   );
   assert.throws(
@@ -50,6 +50,9 @@ test("instant entry, shared limits, ownership, rotation, stale player events and
   assert.equal(room.current, null);
   update(room, host, { action: "resume" });
   assert.equal(room.current.title, "2");
-  update(room, host, { action: "end" });
+  transact(code, true, (stored) => {
+    update(stored, host, { action: "end" });
+    return { remove: true };
+  });
   assert.throws(() => read(code), /expired/);
 });

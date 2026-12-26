@@ -1,49 +1,18 @@
-import { DatabaseSync } from "node:sqlite";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
-
-const db = new DatabaseSync(process.env.DB_PATH || "kubo.sqlite");
-db.exec(
-  "CREATE TABLE IF NOT EXISTS rooms(code TEXT PRIMARY KEY, data TEXT, updated INTEGER)",
-);
-export function activeCodes() {
-  return db
-    .prepare("SELECT code FROM rooms")
-    .all()
-    .map((row) => row.code);
-}
-export function closeRoom(code) {
-  db.prepare("DELETE FROM rooms WHERE code=?").run(code);
-}
 const token = () => randomBytes(24).toString("hex");
 export function check(ok, message, status = 400) {
   if (!ok) throw Object.assign(new Error(message), { status });
 }
-export function save(room) {
-  db.prepare("INSERT OR REPLACE INTO rooms VALUES(?,?,?)").run(
-    room.code,
-    JSON.stringify(room),
-    Date.now(),
-  );
+
+export function newRoom() {
+  const code = String(randomInt(100000, 1000000));
+  const key = token();
+  return {
+    session: { code, key },
+    room: { code, users: { [key]: "Host" }, queue: [], current: null },
+  };
 }
-const cutoff = () => Date.now() - 86400000;
-export function create() {
-  db.prepare("DELETE FROM rooms WHERE updated < ?").run(cutoff());
-  let code;
-  do {
-    code = String(randomInt(100000, 1000000));
-  } while (db.prepare("SELECT code FROM rooms WHERE code=?").get(code));
-  const host = token();
-  save({ code, users: { [host]: "Host" }, queue: [], current: null });
-  return { code, key: host };
-}
-export function read(code) {
-  const row = db
-    .prepare("SELECT data FROM rooms WHERE code=? AND updated>=?")
-    .get(code, cutoff());
-  check(row, "Room not found or expired.", 404);
-  return normalize(JSON.parse(row.data));
-}
-function normalize(room) {
+export function normalize(room) {
   // Admit phones still waiting when upgrading an existing room.
   for (const { key, user } of Object.values(room.pending ?? {}))
     room.users[key] = user;
@@ -62,7 +31,6 @@ export function join(room, table) {
   );
   const key = token();
   room.users[key] = "Table " + table;
-  save(room);
   return { code: room.code, key };
 }
 export function member(room, key) {
@@ -244,11 +212,9 @@ export function update(room, actor, { action, id, title, duration, video }) {
         start(room, song);
         break;
       case "end":
-        closeRoom(room.code);
         return;
       default:
         check(false, "Unknown command.");
     }
   }
-  save(room);
 }

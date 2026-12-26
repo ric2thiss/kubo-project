@@ -1,0 +1,6 @@
+*.sqlite*
+*.mp4
+*.cmd
+*.log
+.env*
+test/
